@@ -1,0 +1,2 @@
+# Voice Drop: виртуальная клавиатура для вставки текста доступна группе input
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"

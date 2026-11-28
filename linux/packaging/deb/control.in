@@ -1,0 +1,22 @@
+Package: voice-drop
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: @MAINTAINER@
+Depends: python3 (>= 3.10), python3-venv, python3-dev, gcc, libportaudio2, xclip, wl-clipboard,
+ libnotify-bin, xdg-utils, util-linux, python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1
+Recommends: wireplumber
+Conflicts: lazydictor
+Replaces: lazydictor
+Installed-Size: @SIZE@
+Homepage: https://huggingface.co/ai-sage/GigaAM-v3
+Description: push-to-talk voice typing with CapsLock (GigaAM-v3, offline)
+ Hold CapsLock and speak: speech is recognized on the fly by the GigaAM-v3
+ model running locally on your computer, and when you release the key the
+ text is inserted at the cursor position in the active window. Works in
+ KDE Plasma (X11 and Wayland) and shows a status icon in the system tray.
+ .
+ On first launch, a Python environment (onnx-asr, sounddevice, evdev) is
+ created for each user in ~/.local/share/voice-drop, and the model (~1 GB)
+ is downloaded from Hugging Face.

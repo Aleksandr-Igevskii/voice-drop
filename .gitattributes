@@ -1,0 +1,7 @@
+# Windows-скрипты хранятся с CRLF как есть
+*.bat -text
+*.ps1 -text
+*.iss -text
+*.exe binary
+*.ico binary
+*.png binary

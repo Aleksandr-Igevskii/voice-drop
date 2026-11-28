@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Drop — голосовой ввод по CapsLock</title>
+<meta name="description" content="Держите CapsLock и говорите. Voice Drop распознаёт русскую речь прямо на компьютере и вставляет текст туда, где стоит курсор. Бесплатно, без облака, для Windows и Linux.">
+<meta name="theme-color" content="#0a0f1e">
+<meta property="og:title" content="Voice Drop — голосовой ввод по CapsLock">
+<meta property="og:description" content="Локальное распознавание русской речи. Держите CapsLock, говорите, отпустите — текст на месте.">
+<meta property="og:image" content="logo.png">
+<script>
+// тема: сохранённый выбор или системная, применяется до отрисовки
+(function () {
+  var t = null;
+  try { t = localStorage.getItem("vd-theme"); } catch (e) {}
+  if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+})();
+</script>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png" sizes="64x64">
+<style>
+:root {
+  --bg: #0a0f1e;
+  --bg-2: #0e1528;
+  --surface: #121b33;
+  --surface-2: #17213d;
+  --line: rgba(160, 180, 230, .14);
+  --text: #eaf0fb;
+  --muted: #9aa8c7;
+  --faint: #6c7a9a;
+  --accent: #4fb3ff;
+  --accent-2: #1f5fd6;
+  --rec: #ff4d4d;
+  --busy: #f6a623;
+  --grad: linear-gradient(160deg, #4fb3ff 0%, #2f86ee 45%, #1f5fd6 100%);
+  --shadow: 0 24px 60px -24px rgba(0, 0, 0, .6);
+  --radius: 18px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f6f8fc; --bg-2: #eef2fa; --surface: #ffffff; --surface-2: #f3f6fc;
+    --line: rgba(20, 40, 90, .10); --text: #0e1730; --muted: #4d5b7a; --faint: #7a87a3;
+    --shadow: 0 24px 60px -28px rgba(20, 40, 90, .25);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f6f8fc; --bg-2: #eef2fa; --surface: #ffffff; --surface-2: #f3f6fc;
+  --line: rgba(20, 40, 90, .10); --text: #0e1730; --muted: #4d5b7a; --faint: #7a87a3;
+  --shadow: 0 24px 60px -28px rgba(20, 40, 90, .25);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.6 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+a { color: inherit; }
+.wrap { width: min(1120px, 100% - 32px); margin-inline: auto; }
+
+/* ---------- nav */
+.nav { position: sticky; top: 0; z-index: 10; backdrop-filter: saturate(1.4) blur(14px);
+  background: color-mix(in srgb, var(--bg) 78%, transparent); border-bottom: 1px solid var(--line); }
+.nav .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.01em; text-decoration: none; font-size: 18px; }
+.brand img { width: 28px; height: 28px; }
+.nav nav { margin-left: auto; display: flex; align-items: center; gap: 22px; font-size: 15px; line-height: 1; }
+.nav nav a { color: var(--muted); text-decoration: none; transition: color .2s; }
+.nav nav a:hover { color: var(--text); }
+.theme-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); cursor: pointer; transition: color .2s; }
+.theme-btn:hover { color: var(--text); }
+.theme-btn svg { width: 18px; height: 18px; }
+.theme-btn .sun { display: none; }
+:root[data-theme-now="light"] .theme-btn .sun { display: block; }
+:root[data-theme-now="light"] .theme-btn .moon { display: none; }
+
+/* ---------- hero */
+.hero { position: relative; padding: 88px 0 72px; isolation: isolate; }
+.hero::before { content: ""; position: absolute; inset: -20% -10% auto; height: 720px; z-index: -1;
+  background: radial-gradient(600px 360px at 72% 30%, rgba(79,179,255,.22), transparent 70%),
+              radial-gradient(500px 300px at 20% 10%, rgba(31,95,214,.20), transparent 70%); }
+.hero .wrap { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; align-items: center; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+h1 { font-size: clamp(36px, 5vw, 58px); line-height: 1.04; letter-spacing: -.035em; margin: 18px 0 18px; font-weight: 800; }
+h1 .g { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { font-size: clamp(17px, 1.6vw, 19px); color: var(--muted); max-width: 34em; margin: 0 0 30px; }
+.lead kbd, .k { font: 600 .82em/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: .28em .5em;
+  border-radius: 6px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--surface); color: var(--text); }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 20px; border-radius: 12px; font-weight: 600;
+  text-decoration: none; border: 1px solid var(--line); background: var(--surface); transition: transform .15s, box-shadow .2s, background .2s; }
+.btn:hover { transform: translateY(-1px); }
+.btn svg { width: 18px; height: 18px; flex: none; }
+.btn small { display: block; font-weight: 500; font-size: 12px; color: var(--faint); margin-top: 1px; }
+.btn.primary { background: var(--grad); border-color: transparent; color: #fff; box-shadow: 0 12px 30px -10px rgba(47,134,238,.7); }
+.btn.primary small { color: rgba(255,255,255,.75); }
+.meta { margin-top: 18px; color: var(--faint); font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.meta span::before { content: "✓"; color: var(--accent); margin-right: 6px; }
+
+/* ---------- demo */
+.demo { position: relative; }
+.window { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.bar { display: flex; align-items: center; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+.bar span { margin-left: 8px; font-size: 13px; color: var(--faint); }
+.doc { padding: 22px 22px 26px; min-height: 196px; font-size: 16px; }
+.doc .to { color: var(--faint); font-size: 13px; margin-bottom: 10px; }
+.typed { white-space: pre-wrap; }
+.caret { display: inline-block; width: 2px; height: 1.15em; vertical-align: -3px; background: var(--accent); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.dock { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; gap: 16px; }
+.cap { position: relative; display: grid; place-items: center; width: 132px; height: 58px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line); border-bottom-width: 4px; font: 600 15px/1 ui-monospace, Menlo, Consolas, monospace;
+  color: var(--muted); transition: transform .12s, border-bottom-width .12s, color .2s, box-shadow .2s; }
+.cap::after { content: ""; position: absolute; top: 10px; left: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--line); transition: background .2s, box-shadow .2s; }
+.cap.down { transform: translateY(3px); border-bottom-width: 1px; color: var(--text); box-shadow: 0 0 0 4px rgba(255,77,77,.12); }
+.cap.down::after { background: #5dff8a; box-shadow: 0 0 10px #5dff8a; }
+.state { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.state svg { width: 22px; height: 22px; }
+.state path { transition: fill .25s; }
+.wave { display: flex; gap: 3px; align-items: center; height: 22px; }
+.wave b { width: 3px; border-radius: 3px; background: var(--rec); height: 4px; transition: height .12s; }
+
+/* ---------- sections */
+section { padding: 88px 0; }
+.sec-head { max-width: 640px; margin-bottom: 44px; }
+.sec-head .kicker { color: var(--accent); font-weight: 600; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; }
+h2 { font-size: clamp(28px, 3.6vw, 42px); letter-spacing: -.025em; line-height: 1.12; margin: 10px 0 12px; }
+.sec-head p { color: var(--muted); margin: 0; font-size: 17px; }
+
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+.card h3 { margin: 14px 0 6px; font-size: 18px; letter-spacing: -.01em; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.ico { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center;
+  background: linear-gradient(160deg, rgba(79,179,255,.18), rgba(31,95,214,.18)); color: var(--accent); }
+.ico svg { width: 21px; height: 21px; }
+
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: s; }
+.step { position: relative; padding: 26px 24px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-2); }
+.step::before { counter-increment: s; content: counter(s); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--grad); color: #fff; font-weight: 700; margin-bottom: 14px; }
+.step h3 { margin: 0 0 6px; font-size: 18px; }
+.step p { margin: 0; color: var(--muted); font-size: 15px; }
+
+.privacy { border-radius: 26px; padding: 48px; background:
+  radial-gradient(520px 240px at 90% 0%, rgba(79,179,255,.20), transparent 70%), var(--surface);
+  border: 1px solid var(--line); display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; align-items: center; }
+.privacy h2 { margin-top: 0; }
+.privacy p { color: var(--muted); margin: 0; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.stat { padding: 18px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.stat b { display: block; font-size: 28px; letter-spacing: -.02em; }
+.stat span { color: var(--muted); font-size: 14px; }
+
+.dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dl .card { padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+.dl .card.hl { border-color: rgba(79,179,255,.55); box-shadow: 0 0 0 4px rgba(79,179,255,.10); }
+.os { display: flex; align-items: center; gap: 12px; }
+.os svg { width: 30px; height: 30px; }
+.os h3 { margin: 0; font-size: 20px; }
+.os small { color: var(--faint); display: block; font-size: 13px; }
+.dl ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 15px; }
+.dl .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
+.cmd { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line);
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); overflow-x: auto; }
+.cmd code { white-space: nowrap; flex: 1; }
+.cmd button { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 8px; padding: 4px 9px; font: inherit; cursor: pointer; }
+.cmd button:hover { color: var(--text); }
+
+.faq { display: grid; gap: 10px; max-width: 820px; }
+details { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 2px 20px; }
+summary { cursor: pointer; list-style: none; padding: 16px 0; font-weight: 600; display: flex; justify-content: space-between; gap: 16px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; color: var(--faint); font-weight: 400; font-size: 22px; line-height: 1; transition: transform .2s; }
+details[open] summary::after { transform: rotate(45deg); }
+details p { margin: 0 0 18px; color: var(--muted); }
+
+footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--faint); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; }
+footer a { color: var(--muted); }
+
+/* ---------- responsive */
+@media (max-width: 920px) {
+  .hero .wrap, .privacy { grid-template-columns: 1fr; }
+  .hero { padding-top: 56px; }
+  .grid, .steps { grid-template-columns: 1fr 1fr; }
+  .privacy { padding: 32px; }
+}
+@media (max-width: 640px) {
+  .nav nav a { display: none; }
+  .grid, .steps, .dl, .stats { grid-template-columns: 1fr; }
+  section { padding: 64px 0; }
+  .btn { width: 100%; justify-content: center; }
+  .privacy { padding: 24px; }
+  .cap { width: 112px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="logo.svg" alt="">Voice Drop</a>
+    <nav>
+      <a href="#features">Возможности</a>
+      <a href="#how">Как это работает</a>
+      <a href="#faq">Вопросы</a>
+      <button class="theme-btn" id="theme-btn" type="button" aria-label="Переключить тему" title="Переключить тему">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main>
+<!-- ============================================================ hero -->
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow"><b>Новое</b> версия @VERSION@ для Windows и Linux</span>
+      <h1>Говорите.<br><span class="g">Текст появится сам.</span></h1>
+      <p class="lead">Держите <kbd>CapsLock</kbd>, говорите, отпустите. Voice Drop распознаёт русскую речь
+        прямо на вашем компьютере и вставляет текст туда, где стоит курсор, в любой программе.</p>
+      <div class="actions" id="hero-actions">
+        <a class="btn primary" data-os="windows" href="@DOWNLOADS@/VoiceDrop-Setup-@VERSION@.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
+          <span>Скачать для Windows<small>Windows 10 и 11 · .exe</small></span></a>
+        <a class="btn" data-os="linux" href="@DOWNLOADS@/voice-drop_@VERSION@_all.deb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
+          <span>Скачать для Linux<small>Ubuntu / Kubuntu · .deb</small></span></a>
+      </div>
+      <div class="meta"><span>Бесплатно</span><span>Без облака и подписок</span><span>Открытый код (MIT)</span></div>
+    </div>
+
+    <div class="demo" aria-hidden="true">
+      <div class="window">
+        <div class="bar"><i></i><i></i><i></i><span>Новое сообщение</span></div>
+        <div class="doc">
+          <div class="to">Кому: команда проекта</div>
+          <span class="typed" id="typed"></span><span class="caret"></span>
+        </div>
+      </div>
+      <div class="dock">
+        <div class="cap" id="cap">Caps Lock</div>
+        <div class="state">
+          <svg viewBox="0 0 64 64"><path id="drop" d="M32 3 L49.06 26.75 A21 21 0 1 1 14.94 26.75 Z" fill="#2f86ee"/>
+            <rect x="21.2" y="33.5" width="5.6" height="11" rx="2.8" fill="#fff"/><rect x="29.2" y="28" width="5.6" height="22" rx="2.8" fill="#fff"/><rect x="37.2" y="33.5" width="5.6" height="11" rx="2.8" fill="#fff"/></svg>
+          <span id="state-text">Готов</span>
+          <span class="wave" id="wave"><b></b><b></b><b></b><b></b><b></b><b></b></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ features -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="kicker">Возможности</div>
+      <h2>Диктовка, которая не мешает работать</h2>
+      <p>Никаких окон и кнопок «Начать запись». Одна клавиша, и текст сразу на месте.</p>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M7 15h10"/></svg></div>
+        <h3>Одна клавиша</h3><p>Зажали CapsLock — идёт запись, отпустили — текст вставлен. Клавишу можно сменить на любую другую.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+        <h3>Распознаёт на лету</h3><p>Речь режется на фразы по паузам и распознаётся, пока вы говорите. После отпускания ждать почти нечего.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+        <h3>Полностью локально</h3><p>Модель работает на процессоре вашего компьютера. Звук никуда не отправляется. Интернет нужен только при первом запуске.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></div>
+        <h3>Пунктуация сама</h3><p>Запятые, точки и заглавные буквы расставляются автоматически. Текст сразу готов к отправке.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg></div>
+        <h3>В любой программе</h3><p>Браузер, мессенджер, редактор, почта, терминал. Буфер обмена после вставки возвращается как был.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 L18 11 A7 7 0 1 1 6 11 Z"/></svg></div>
+        <h3>Тихий значок в трее</h3><p>Капля в трее меняет цвет: синяя — готов, красная — запись, оранжевая — распознавание.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ how -->
+<section id="how" style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="kicker">Как это работает</div>
+      <h2>Три шага, и вы диктуете</h2>
+    </div>
+    <div class="steps">
+      <div class="step"><h3>Установите</h3><p>Запустите установщик. Он сам поставит всё нужное и один раз скачает модель распознавания (около 1 ГБ).</p></div>
+      <div class="step"><h3>Зажмите CapsLock</h3><p>Поставьте курсор куда угодно, держите клавишу и говорите так, как говорите обычно.</p></div>
+      <div class="step"><h3>Отпустите</h3><p>Через мгновение распознанный текст с пунктуацией окажется на месте курсора.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ privacy -->
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="privacy">
+      <div>
+        <div class="sec-head" style="margin:0">
+          <div class="kicker">Приватность</div>
+          <h2>Ваш голос остаётся у вас</h2>
+          <p>Распознавание идёт прямо на вашем компьютере. Никаких серверов, аккаунтов
+            и подписок: после первого запуска программа работает и без интернета.</p>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>0 байт</b><span>звука уходит в сеть</span></div>
+        <div class="stat"><b>1 раз</b><span>скачивается модель</span></div>
+        <div class="stat"><b>CPU</b><span>видеокарта не нужна</span></div>
+        <div class="stat"><b>MIT</b><span>открытый исходный код</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ download -->
+<section id="download" style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="kicker">Скачать</div>
+      <h2>Voice Drop @VERSION@</h2>
+      <p>Права администратора на Windows не нужны. Интернет нужен при установке и первом запуске.</p>
+    </div>
+    <div class="dl">
+      <div class="card" data-os="windows">
+        <div class="os"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.5 4.5v7H3zM11.5 4.4 21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.4z"/></svg>
+          <div><h3>Windows</h3><small>Windows 10 и 11, 64-бит</small></div></div>
+        <div class="row">
+          <a class="btn primary" href="@DOWNLOADS@/VoiceDrop-Setup-@VERSION@.exe">Скачать .exe</a>
+        </div>
+      </div>
+      <div class="card" data-os="linux">
+        <div class="os"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c-2.2 0-3.5 1.9-3.5 4.5 0 1.6.4 2.6-.6 4.2C6.6 13.6 5 15.6 5 18c0 1.8 1.6 3 3.3 3 .9 0 1.6-.4 2.2-.9h3c.6.5 1.3.9 2.2.9 1.7 0 3.3-1.2 3.3-3 0-2.4-1.6-4.4-2.9-6.3-1-1.6-.6-2.6-.6-4.2C15.5 4.9 14.2 3 12 3z"/><path d="M10.3 8h.01M13.7 8h.01M11 10.5h2"/></svg>
+          <div><h3>Linux</h3><small>Ubuntu / Kubuntu 24.04+, KDE Plasma, X11 и Wayland</small></div></div>
+        <div class="cmd"><code>sudo apt install &quot;$(xdg-user-dir DOWNLOAD)/voice-drop_@VERSION@_all.deb&quot;</code><button type="button" data-copy="sudo apt install &quot;$(xdg-user-dir DOWNLOAD)/voice-drop_@VERSION@_all.deb&quot;">Копировать</button></div>
+        <div class="row">
+          <a class="btn primary" href="@DOWNLOADS@/voice-drop_@VERSION@_all.deb">Скачать .deb</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ faq -->
+<section id="faq" style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head"><div class="kicker">Вопросы</div><h2>Частые вопросы</h2></div>
+    <div class="faq">
+      <details><summary>Какие нужны ресурсы компьютера?</summary>
+        <p>Хватит обычного современного процессора. Видеокарта не нужна. Модель занимает около 1 ГБ на диске и загружается в память при старте программы.</p></details>
+      <details><summary>Какие языки поддерживаются?</summary>
+        <p>Русский, с автоматической расстановкой знаков препинания.</p></details>
+      <details><summary>Работает ли без интернета?</summary>
+        <p>Да, но при первом запуске нужен интернет: программа загружает необходимые компоненты. Дальше всё работает офлайн.</p></details>
+      <details><summary>Как удалить?</summary>
+        <p>Windows: «Параметры → Приложения → Voice Drop».<br>
+          Linux: <span class="k">sudo apt remove voice-drop</span></p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="logo.svg" alt="">Voice Drop</a>
+    <span>Версия @VERSION@ · Лицензия MIT</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // ---- переключатель темы: тёмная / светлая
+  var root = document.documentElement, btn = document.getElementById("theme-btn"),
+      meta = document.querySelector('meta[name="theme-color"]'),
+      mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+  function current() { return root.getAttribute("data-theme") || (mq && mq.matches ? "light" : "dark"); }
+  function sync() {
+    var t = current();
+    root.setAttribute("data-theme-now", t);
+    if (meta) meta.setAttribute("content", t === "light" ? "#f6f8fc" : "#0a0f1e");
+    var label = t === "light" ? "Включить тёмную тему" : "Включить светлую тему";
+    btn.setAttribute("aria-label", label); btn.title = label;
+  }
+  btn.addEventListener("click", function () {
+    var t = current() === "light" ? "dark" : "light";
+    root.setAttribute("data-theme", t);
+    try { localStorage.setItem("vd-theme", t); } catch (e) {}
+    sync();
+  });
+  if (mq && mq.addEventListener) mq.addEventListener("change", sync);
+  sync();
+})();
+</script>
+<script>
+(function () {
+  // ---- подсветка кнопки для текущей системы
+  var ua = navigator.userAgent || "";
+  var os = /Windows/i.test(ua) ? "windows" : (/Linux|X11/i.test(ua) && !/Android/i.test(ua)) ? "linux" : null;
+  if (os) {
+    var acts = document.getElementById("hero-actions");
+    acts.querySelectorAll(".btn").forEach(function (b) { b.classList.toggle("primary", b.dataset.os === os); });
+    var first = acts.querySelector('[data-os="' + os + '"]');
+    if (first) acts.prepend(first);
+    var card = document.querySelector('.dl .card[data-os="' + os + '"]');
+    if (card) { card.classList.add("hl"); card.parentNode.prepend(card); }
+  }
+
+  // ---- копирование команды
+  document.querySelectorAll("[data-copy]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var t = b.getAttribute("data-copy");
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () {
+        b.textContent = "Скопировано"; setTimeout(function () { b.textContent = "Копировать"; }, 1600);
+      }, function () {});
+    });
+  });
+
+  // ---- демо: нажатие CapsLock, запись, вставка текста
+  var phrases = [
+    "Привет! Созвон переносим на четверг, в 15:00. Ссылку пришлю в календаре.",
+    "Отправил отчёт за квартал. Посмотрите, пожалуйста, раздел с расходами до пятницы.",
+    "Спасибо за помощь, всё заработало. Завтра выложу новую версию."
+  ];
+  var typed = document.getElementById("typed"), cap = document.getElementById("cap"),
+      drop = document.getElementById("drop"), stateText = document.getElementById("state-text"),
+      bars = document.querySelectorAll("#wave b");
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce) { typed.textContent = phrases[0]; return; }
+  var waveTimer = null;
+  function setState(name) {
+    var c = { idle: ["#2f86ee", "Готов"], rec: ["#ff4d4d", "Запись…"], busy: ["#f6a623", "Распознаю…"] }[name];
+    drop.setAttribute("fill", c[0]); stateText.textContent = c[1];
+    clearInterval(waveTimer);
+    bars.forEach(function (b) { b.style.height = "4px"; b.style.background = c[0]; });
+    if (name === "rec") waveTimer = setInterval(function () {
+      bars.forEach(function (b) { b.style.height = (4 + Math.random() * 16) + "px"; });
+    }, 120);
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  async function run(i) {
+    var text = phrases[i % phrases.length];
+    typed.textContent = "";
+    setState("idle"); await wait(900);
+    cap.classList.add("down"); setState("rec"); await wait(2600);
+    cap.classList.remove("down"); setState("busy"); await wait(450);
+    var words = text.split(" ");
+    for (var w = 0; w < words.length; w++) { typed.textContent += (w ? " " : "") + words[w]; await wait(28); }
+    setState("idle"); await wait(3200);
+    run(i + 1);
+  }
+  run(0);
+})();
+</script>
+</body>
+</html>

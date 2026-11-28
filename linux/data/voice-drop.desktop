@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Voice Drop
+Comment=Voice typing: hold CapsLock and speak
+Comment[ru]=Голосовой ввод: держите CapsLock и говорите
+Exec=voice-drop
+Icon=voice-drop
+Terminal=false
+Categories=Utility;Accessibility;
+X-KDE-autostart-after=panel
+X-GNOME-Autostart-Delay=5

@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+  modprobe uinput 2>/dev/null || true
+  # правила старой версии (LazyDictor из архива) больше не нужны
+  rm -f /etc/udev/rules.d/99-lazydictor-uinput.rules /etc/modules-load.d/lazydictor-uinput.conf
+  if command -v udevadm >/dev/null; then
+    udevadm control --reload-rules || true
+    udevadm trigger --subsystem-match=misc --action=change || true
+  fi
+  # Пользователь, который ставит пакет (sudo apt / pkexec), попадает в группу input
+  U="${SUDO_USER:-}"
+  if [ -z "$U" ] && [ -n "${PKEXEC_UID:-}" ]; then U="$(getent passwd "$PKEXEC_UID" | cut -d: -f1)"; fi
+  if [ -n "$U" ] && [ "$U" != root ] && id "$U" >/dev/null 2>&1; then
+    if ! id -nG "$U" | tr ' ' '\n' | grep -qx input; then
+      usermod -aG input "$U"
+      echo "Voice Drop: пользователь $U добавлен в группу input."
+    fi
+  fi
+  cat <<'MSG'
+
+Voice Drop установлен.
+  * Выйдите из сеанса и войдите снова: программа запустится сама (значок микрофона в трее).
+    При первом запуске она скачает модель (~1 ГБ), это займёт несколько минут.
+  * Настроить заранее и с вопросами можно в терминале:  voice-drop-setup
+    (например,  voice-drop-setup --hdmi-audio off  отключает HDMI-звук встроенной карты,
+    если из-за него зависает звук).
+  * Другим пользователям нужно:  sudo usermod -aG input ИМЯ
+MSG
+fi
+exit 0

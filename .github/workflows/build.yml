@@ -1,0 +1,109 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка синтаксиса
+        run: |
+          python3 -m py_compile linux/voice_drop.py linux/voice_drop_tray.py windows/voice_drop_win.py
+          bash -n build.sh linux/*.sh linux/voice-drop-setup
+      - name: Сборка tar.gz, deb, zip
+        run: ./build.sh tar && ./build.sh deb && ./build.sh zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-and-zip
+          path: dist/*
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка синтаксиса PowerShell
+        shell: powershell
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem windows -Filter *.ps1) {
+            $errs = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs) | Out-Null
+            foreach ($e in $errs) { Write-Host "$($f.Name):$($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }
+          }
+          if ($bad) { exit 1 }
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Сборка установщика
+        shell: pwsh
+        run: |
+          $v = (Get-Content linux/VERSION -Raw).Trim()
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=$v" windows\installer\voice-drop.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: dist/*.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Тег совпадает с linux/VERSION
+        run: |
+          v="$(cat linux/VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "v$v" ]; then
+            echo "::error::Тег ${GITHUB_REF_NAME}, а в linux/VERSION $v: ссылки на лендинге не совпадут с файлами релиза"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Voice Drop ${{ github.ref_name }}
+          files: |
+            dist/VoiceDrop-Setup-*.exe
+            dist/voice-drop_*_all.deb
+            dist/voice-drop-*.tar.gz
+            dist/voice-drop-win-*.zip
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+
+  # Лендинг на GitHub Pages. Кнопки «Скачать» ведут на файлы релиза v<linux/VERSION>,
+  # поэтому после смены версии нужно запушить тег v<версия>, иначе ссылки будут 404.
+  # Один раз в настройках репозитория: Settings → Pages → Source: GitHub Actions.
+  pages:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка лендинга
+        run: |
+          v="$(cat linux/VERSION)"
+          DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v$v" ./build.sh site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/site
+      - id: deploy
+        uses: actions/deploy-pages@v4

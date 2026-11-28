@@ -1,0 +1,131 @@
+#!/usr/bin/python3
+"""
+Значок Voice Drop в системном трее (KDE Plasma, GNOME с AppIndicator, XFCE и др.).
+
+Запускается основной программой на *системном* Python, потому что PyGObject и
+AyatanaAppIndicator3 ставятся из пакетов (python3-gi, gir1.2-ayatanaappindicator3-0.1),
+а не в venv.
+
+Протокол со основной программой:
+  stdin:  «state loading|idle|rec|busy|error», «title <текст подсказки>»;
+          конец stdin (основная программа завершилась) = выход;
+  stdout: «ready», «error <причина>», «quit» (выбран пункт меню «Выход»).
+"""
+import os
+import subprocess
+import sys
+
+COLORS = {"loading": "#8c8c8c", "idle": "#2878dc", "rec": "#dc2828", "busy": "#f09614", "error": "#8c8c8c"}
+
+# Капля со звуковой волной (та же форма, что в tools/make_icons.py, упрощённая для трея)
+SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path d="M32 3 L49.06 26.75 A21 21 0 1 1 14.94 26.75 Z" fill="{color}"/>
+  <rect x="21.2" y="33.5" width="5.6" height="11" rx="2.8" fill="#fff"/>
+  <rect x="29.2" y="28" width="5.6" height="22" rx="2.8" fill="#fff"/>
+  <rect x="37.2" y="33.5" width="5.6" height="11" rx="2.8" fill="#fff"/>
+  {extra}
+</svg>
+"""
+ERROR_MARK = ('<line x1="12" y1="12" x2="52" y2="58" stroke="#dc2828" stroke-width="6" '
+              'stroke-linecap="round"/>')
+
+
+def out(line: str) -> None:
+    try:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+    except (BrokenPipeError, OSError):
+        pass
+
+
+def make_icons() -> str:
+    base = os.environ.get("XDG_RUNTIME_DIR") or os.path.join("/tmp", f"voice-drop-{os.getuid()}")
+    d = os.path.join(base, "voice-drop-icons")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    for name, color in COLORS.items():
+        with open(os.path.join(d, f"voice-drop-{name}.svg"), "w") as f:
+            f.write(SVG.format(color=color, extra=ERROR_MARK if name == "error" else ""))
+    return d
+
+
+def open_path(path: str) -> None:
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "a").close()
+    subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main() -> None:
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        try:
+            gi.require_version("AyatanaAppIndicator3", "0.1")
+            from gi.repository import AyatanaAppIndicator3 as AI
+        except (ValueError, ImportError):
+            gi.require_version("AppIndicator3", "0.1")
+            from gi.repository import AppIndicator3 as AI
+        from gi.repository import GLib, Gtk
+    except Exception as e:  # noqa: BLE001
+        out(f"error {e}")
+        sys.exit(3)
+
+    icons = make_icons()
+    ind = AI.Indicator.new("voice-drop", "voice-drop-loading", AI.IndicatorCategory.APPLICATION_STATUS)
+    ind.set_icon_theme_path(icons)
+    ind.set_icon_full("voice-drop-loading", "Voice Drop")
+    ind.set_title("Voice Drop")
+    ind.set_status(AI.IndicatorStatus.ACTIVE)
+
+    menu = Gtk.Menu()
+    status_item = Gtk.MenuItem(label="Voice Drop: загрузка модели…")
+    status_item.set_sensitive(False)
+    menu.append(status_item)
+    menu.append(Gtk.SeparatorMenuItem())
+    log_path = os.environ.get("VOICE_DROP_LOG", os.path.expanduser("~/.local/state/voice-drop.log"))
+    args_path = os.environ.get("VOICE_DROP_ARGS", os.path.expanduser("~/.config/voice-drop/args"))
+    for label, cb in (("Открыть лог", lambda *_: open_path(log_path)),
+                      ("Настройки (args)", lambda *_: open_path(args_path)),
+                      ("Выход", lambda *_: out("quit"))):
+        item = Gtk.MenuItem(label=label)
+        item.connect("activate", cb)
+        menu.append(item)
+    menu.show_all()
+    ind.set_menu(menu)
+
+    buf = bytearray()
+
+    def handle(line: str) -> None:
+        cmd, _, arg = line.partition(" ")
+        if cmd == "state" and arg in COLORS:
+            ind.set_icon_full(f"voice-drop-{arg}", arg)
+        elif cmd == "title":
+            ind.set_title(arg)
+            status_item.set_label(arg)
+
+    def on_stdin(fd, cond):
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            chunk = b""
+        if not chunk:  # основная программа завершилась
+            Gtk.main_quit()
+            return False
+        buf.extend(chunk)
+        while b"\n" in buf:
+            i = buf.index(b"\n")
+            line = bytes(buf[:i]).decode("utf-8", "replace").strip()
+            del buf[: i + 1]
+            if line:
+                handle(line)
+        return True
+
+    GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, sys.stdin.fileno(),
+                          GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_stdin)
+    out("ready")
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,6 @@
+dist/
+__pycache__/
+*.pyc
+# исходные архивы версии 1.0, из которых распакованы linux/ и windows/
+/lazydictor.tar.gz
+/lazydictor-win.zip
