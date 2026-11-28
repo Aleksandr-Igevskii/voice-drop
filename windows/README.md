@@ -8,13 +8,8 @@
 
 ## Установка
 
-**Установщик:** запустите `VoiceDrop-Setup-<версия>.exe` и следуйте шагам мастера.
-Удаление: «Параметры → Приложения → Voice Drop».
-
-**Без установщика:**
-
-1. Распакуйте архив.
-2. Дважды щёлкните **install.bat**.
+Запустите `VoiceDrop-Setup-<версия>.exe` (страница [Releases](https://github.com/Aleksandr-Igevskii/voice-drop/releases/latest))
+и следуйте шагам мастера.
 
 Установщик сам найдёт Python 3.10–3.13. Если Python нет, он поставит Python 3.12 через `winget`, а без winget скачает его с python.org.
 Затем он создаст окружение в `%LOCALAPPDATA%\voice-drop`, скачает модель (около 1 ГБ, один раз)
@@ -69,4 +64,4 @@
 
 ## Удаление
 
-Запустите **uninstall.bat**.
+«Параметры → Приложения → Voice Drop».

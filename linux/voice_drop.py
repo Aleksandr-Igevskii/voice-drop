@@ -283,7 +283,7 @@ class Paster:
         try:
             self.ui = UInput({ecodes.EV_KEY: all_keys}, name=VKBD_NAME)
         except Exception as e:
-            raise SystemExit(f"Нет доступа к /dev/uinput ({e}). Запустите install.sh и перелогиньтесь.")
+            raise SystemExit(f"Нет доступа к /dev/uinput ({e}). Переустановите пакет voice-drop и перелогиньтесь.")
         self.clip = Clipboard()
         self.restore = restore
         time.sleep(0.3)  # даём композитору заметить новое устройство
@@ -599,7 +599,7 @@ class App:
         self._scan(known)
         if not known:
             raise SystemExit("Не найдено ни одной клавиатуры с нужной клавишей. "
-                             "Пользователь в группе input? (install.sh, затем перелогиниться)")
+                             "Пользователь в группе input? (после установки пакета нужно перелогиниться)")
         if self.args.keep_mic_open:
             self._open_stream()
         self.tray.set("idle")

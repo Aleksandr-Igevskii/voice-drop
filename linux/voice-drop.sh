@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Запуск Voice Drop. Установщик подставляет @LIBDIR@: /usr/lib/voice-drop (deb)
-# или ~/.local/share/voice-drop (install.sh).
+# Запуск Voice Drop. При сборке deb (build.sh) @LIBDIR@ заменяется на /usr/lib/voice-drop.
 # Дополнительные параметры можно положить в ~/.config/voice-drop/args (например: --paste ctrl+v --beep)
 LIBDIR="@LIBDIR@"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"

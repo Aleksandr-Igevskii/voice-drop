@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # Сборка дистрибутивов Voice Drop из исходников в linux/ и windows/ → dist/
-#   ./build.sh            всё: архив для Linux, deb-пакет, zip и exe-установщик для Windows
-#   ./build.sh deb        только deb  (также: tar, zip, exe, site)
-#   ./build.sh site       посадочная страница для Apache → dist/site (index.html + downloads/)
-#   DOWNLOAD_URL=https://github.com/<владелец>/<репо>/releases/download/v1.2.0 ./build.sh site
-#                         то же, но ссылки ведут на этот адрес (GitHub Releases), downloads/ не создаётся;
-#                         так лендинг собирается для GitHub Pages в Actions
+#   ./build.sh            всё: deb-пакет, exe-установщик для Windows и лендинг
+#   ./build.sh deb        только deb  (также: exe, site)
+#   ./build.sh site       лендинг для GitHub Pages → dist/site; кнопки «Скачать» ведут на файлы
+#                         релиза v<VERSION> в GitHub Releases (другой адрес: DOWNLOAD_URL=...)
 # exe собирается Inno Setup 6: через iscc в PATH или через Wine
 # (ISCC.exe в ~/.wine/drive_c/Program Files (x86)/Inno Setup 6/). Без них exe пропускается;
 # на GitHub он собирается в Actions (.github/workflows/build.yml).
@@ -23,30 +21,6 @@ mkdir -p "$DIST"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-
-linux_files() {  # копирует файлы, нужные install.sh, в каталог $1
-  local d="$1"
-  mkdir -p "$d/data/wireplumber"
-  install -m 0755 "$LIN"/{voice_drop.py,voice_drop_tray.py,voice-drop-setup,voice-drop.sh,install.sh,uninstall.sh} "$d/"
-  install -m 0644 "$LIN"/{README.md,VERSION} "$d/"
-  install -m 0644 "$LIN"/data/{99-voice-drop-uinput.rules,voice-drop-uinput.conf,voice-drop.desktop,voice-drop.svg} "$d/data/"
-  install -m 0644 "$LIN"/data/wireplumber/* "$d/data/wireplumber/"
-}
-
-build_tar() {
-  linux_files "$TMP/tar/voice-drop"
-  tar -C "$TMP/tar" --owner=0 --group=0 -czf "$DIST/voice-drop-$VERSION.tar.gz" voice-drop
-  echo "  $DIST/voice-drop-$VERSION.tar.gz"
-}
-
-build_zip() {
-  mkdir -p "$TMP/zip"
-  cp -a "$WIN" "$TMP/zip/voice-drop-win"
-  cp "$WIN/installer/voice-drop.ico" "$TMP/zip/voice-drop-win/"
-  rm -rf "$TMP/zip/voice-drop-win/__pycache__" "$TMP/zip/voice-drop-win/installer"
-  (cd "$TMP/zip" && rm -f "$DIST/voice-drop-win-$VERSION.zip" && zip -qr "$DIST/voice-drop-win-$VERSION.zip" voice-drop-win)
-  echo "  $DIST/voice-drop-win-$VERSION.zip"
-}
 
 build_deb() {
   local P="$TMP/deb/pkg" L=/usr/lib/voice-drop
@@ -93,33 +67,20 @@ build_exe() {
 }
 
 build_site() {
-  local S="$DIST/site" url="${DOWNLOAD_URL:-}"
+  local S="$DIST/site"
+  local url="${DOWNLOAD_URL:-https://github.com/Aleksandr-Igevskii/voice-drop/releases/download/v$VERSION}"
   rm -rf "$S"; mkdir -p "$S"
-  sed -e "s|@VERSION@|$VERSION|g" -e "s|@DOWNLOADS@|${url:-downloads}|g" \
-      "$ROOT/web/index.html" > "$S/index.html"
+  sed -e "s|@VERSION@|$VERSION|g" -e "s|@DOWNLOADS@|$url|g" "$ROOT/web/index.html" > "$S/index.html"
   install -m 0644 "$ROOT/web/favicon.png" "$ROOT/docs/logo.svg" "$ROOT/docs/logo.png" "$S/"
-  if [[ -n "$url" ]]; then  # GitHub Pages: файлы лежат в Releases
-    touch "$S/.nojekyll"
-    echo "  $S (ссылки на скачивание: $url)"
-    return
-  fi
-  install -m 0644 "$ROOT/web/.htaccess" "$S/"
-  mkdir -p "$S/downloads"
-  local f n=0
-  for f in "voice-drop_${VERSION}_all.deb" "VoiceDrop-Setup-$VERSION.exe"; do
-    if [[ -f "$DIST/$f" ]]; then cp "$DIST/$f" "$S/downloads/"; n=$((n + 1))
-    else echo "  [!] нет dist/$f: положите его в $S/downloads/ перед публикацией"; fi
-  done
-  echo "  $S ($n файлов для скачивания)"
+  touch "$S/.nojekyll"
+  echo "  $S (ссылки на скачивание: $url)"
 }
 
 echo "Voice Drop $VERSION → $DIST"
 case "$WHAT" in
-  all) build_tar; build_deb; build_zip; build_exe; build_site ;;
-  tar) build_tar ;;
+  all) build_deb; build_exe; build_site ;;
   deb) build_deb ;;
-  zip) build_zip ;;
   exe) build_exe ;;
   site) build_site ;;
-  *) echo "Неизвестная цель: $WHAT (all | tar | deb | zip | exe | site)" >&2; exit 1 ;;
+  *) echo "Неизвестная цель: $WHAT (all | deb | exe | site)" >&2; exit 1 ;;
 esac

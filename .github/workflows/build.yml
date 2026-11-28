@@ -16,12 +16,12 @@ jobs:
         run: |
           python3 -m py_compile linux/voice_drop.py linux/voice_drop_tray.py windows/voice_drop_win.py
           bash -n build.sh linux/*.sh linux/voice-drop-setup
-      - name: Сборка tar.gz, deb, zip
-        run: ./build.sh tar && ./build.sh deb && ./build.sh zip
+      - name: Сборка deb
+        run: ./build.sh deb
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-and-zip
-          path: dist/*
+          name: linux-deb
+          path: dist/*.deb
 
   windows:
     runs-on: windows-latest
@@ -75,8 +75,6 @@ jobs:
           files: |
             dist/VoiceDrop-Setup-*.exe
             dist/voice-drop_*_all.deb
-            dist/voice-drop-*.tar.gz
-            dist/voice-drop-win-*.zip
           fail_on_unmatched_files: true
           generate_release_notes: true
 

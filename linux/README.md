@@ -8,7 +8,8 @@
 
 ## Установка
 
-**Вариант 1: deb-пакет** (рекомендуется)
+Скачайте `voice-drop_<версия>_all.deb` со страницы
+[Releases](https://github.com/Aleksandr-Igevskii/voice-drop/releases/latest) и установите:
 
 ```bash
 sudo apt install ./voice-drop_1.2.0_all.deb
@@ -20,18 +21,9 @@ sudo apt install ./voice-drop_1.2.0_all.deb
 venv в `~/.local/share/voice-drop/venv` и скачает модель (~1 ГБ). Чтобы сделать это
 заранее и ответить на вопросы (CapsLock, HDMI-звук), запустите в терминале `voice-drop-setup`.
 
-**Вариант 2: архив**
+После повторного входа программа запустится автоматически, в трее появится значок.
 
-```bash
-tar xzf voice-drop-1.2.0.tar.gz && cd voice-drop
-./install.sh                      # спросит про HDMI-звук
-./install.sh --hdmi-audio off     # сразу отключить HDMI-звук встроенной карты
-```
-
-После установки **выйдите из сеанса и войдите снова**. Программа запустится
-автоматически, в трее появится значок микрофона.
-
-Установщик делает следующее:
+Что делают пакет и первый запуск:
 - ставит пакеты `python3-venv libportaudio2 wl-clipboard xclip libnotify-bin python3-gi gir1.2-ayatanaappindicator3-0.1`;
 - создаёт venv в `~/.local/share/voice-drop` и ставит `onnx-asr`, `sounddevice`, `evdev`;
 - добавляет вас в группу `input` (чтобы видеть нажатия CapsLock) и открывает доступ к `/dev/uinput` (виртуальная клавиатура для вставки);
@@ -39,9 +31,6 @@ tar xzf voice-drop-1.2.0.tar.gz && cd voice-drop
 - по желанию отключает HDMI-звук встроенной карты (см. ниже «Звук завис»);
 - скачивает модель (~1 ГБ, один раз, с Hugging Face);
 - добавляет программу в автозапуск KDE.
-
-Не ставьте оба варианта сразу: `~/.local/bin/voice-drop` из архива идёт в `PATH` раньше
-`/usr/bin/voice-drop` из пакета. Чтобы перейти с архива на пакет, сначала запустите `./uninstall.sh`.
 
 ## Значок в трее
 
@@ -119,6 +108,5 @@ tar xzf voice-drop-1.2.0.tar.gz && cd voice-drop
 ## Удаление
 
 ```bash
-sudo apt remove voice-drop   # если ставили deb-пакет
-./uninstall.sh               # если ставили из архива
+sudo apt remove voice-drop
 ```
