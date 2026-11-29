@@ -4,3 +4,4 @@ onnx-asr[cpu,hub]
 sounddevice
 evdev
 numpy
+pyyaml

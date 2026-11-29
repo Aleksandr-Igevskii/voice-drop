@@ -55,12 +55,15 @@ from voice_drop_core import (  # noqa: E402
     flag_field,
     mic_field,
     portaudio_inputs,
-    read_args_file,
+    load_config,
+    config_defaults,
+    migrate_args_file,
+    save_config,
     SITE_URL,
     run_settings_form,
     run_test_file,
-    settings_to_args,
-    update_args_file,
+    settings_to_config,
+    update_config,
 )
 from voice_drop_core import load_sounddevice as core_load_sounddevice  # noqa: E402
 from voice_drop_i18n import LANGS, get_lang, set_lang, tr  # noqa: E402
@@ -81,7 +84,9 @@ PASTE_LABELS = [("shift+insert", "Shift+Insert (работает и в терм�
                 ("ctrl+shift+v", "Ctrl+Shift+V")]
 LOG_FILE = os.environ.get("VOICE_DROP_LOG") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "voice-drop.log")
-ARGS_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voice-drop", "args")
+CONF_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voice-drop")
+CONFIG_FILE = os.path.join(CONF_DIR, "config.yaml")
+OLD_ARGS_FILE = os.path.join(CONF_DIR, "args")  # до версии 1.5: параметры командной строки
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "voice-drop")
 UPDATE_ASSET = r"voice-drop_[0-9.]+_all\.deb"
 LAUNCHER = "/usr/bin/voice-drop"
@@ -312,9 +317,9 @@ class Tray:
     (скрыть), читаем «check-update» и «install-update». Закрытие stdin = выход помощника.
     """
 
-    TITLES = {"loading": "Voice Drop: загрузка модели…", "idle": "Voice Drop: держите {key} и говорите",
-              "rec": "Voice Drop: запись", "busy": "Voice Drop: распознавание",
-              "error": "Voice Drop: ошибка (см. лог)"}
+    # строка состояния в меню (название и версия программы — в заголовке меню)
+    TITLES = {"loading": "Загрузка модели…", "idle": "Держите {key} и говорите",
+              "rec": "Запись", "busy": "Распознавание", "error": "Ошибка (см. лог)"}
 
     def __init__(self, enabled: bool, key_name: str, on_quit):
         self.key_name = key_name
@@ -331,7 +336,7 @@ class Tray:
         if not os.path.exists(helper):
             log.warning("Значок в трее отключён: не найден %s", helper)
             return
-        env = dict(os.environ, VOICE_DROP_LOG=LOG_FILE, VOICE_DROP_LANG=get_lang())
+        env = dict(os.environ, VOICE_DROP_LOG=LOG_FILE, VOICE_DROP_LANG=get_lang(), VOICE_DROP_VERSION=app_version())
         try:
             self.proc = subprocess.Popen([py, helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          text=True, bufsize=1, env=env)
@@ -497,7 +502,7 @@ class App:
         except AudioHang as e:
             log.error("%s", e)
             notify("Звук не отвечает (PipeWire или драйвер). Подробности в логе.")
-            self.tray.set("error", "Voice Drop: звуковая подсистема не отвечает")
+            self.tray.set("error", "Звуковая подсистема не отвечает")
             return
         except Exception as e:
             log.error("%s", e)
@@ -561,35 +566,34 @@ class App:
         kind, value = ("source", a.source) if a.source else (("device", a.device) if a.device else (None, None))
         return [
             mic_field(items, kind, value),
-            choice_field("lang", "Язык интерфейса", "--lang", LANGS, a.lang, "ru", restart=True),
-            choice_field("key", "Клавиша записи", "--key", KEYS, a.key, "KEY_CAPSLOCK", restart=True),
-            choice_field("model", "Модель распознавания", "--model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
+            choice_field("lang", "Язык интерфейса", "lang", LANGS, a.lang, "ru", restart=True),
+            choice_field("key", "Клавиша записи", "key", KEYS, a.key, "KEY_CAPSLOCK", restart=True),
+            choice_field("model", "Модель распознавания", "model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
                          restart=True, hint=MODEL_HINT),
-            choice_field("paste", "Вставка текста", "--paste", PASTE_LABELS, a.paste, "shift+insert"),
-            flag_field("beep", "Звуковые сигналы в начале и в конце записи", "--beep", a.beep, True,
-                       also_remove=("--no-beep",)),
-            flag_field("led", "Зажигать индикатор CapsLock во время записи", "--no-led", not a.no_led, False),
-            flag_field("space", "Ставить пробел после вставленного текста", "--no-trailing-space",
-                       a.trailing_space, False),
-            flag_field("restore", "Возвращать прежнее содержимое буфера обмена", "--no-restore-clipboard",
-                       not a.no_restore_clipboard, False),
-            flag_field("keep_mic", "Держать микрофон открытым (нет задержки в начале записи)", "--keep-mic-open",
-                       a.keep_mic_open, True, restart=True),
-            flag_field("updates", "Автоматически проверять обновления (раз в день)", "--no-update-check",
-                       a.update_check, False),
+            choice_field("paste", "Вставка текста", "paste", PASTE_LABELS, a.paste, "shift+insert"),
+            flag_field("beep", "Звуковые сигналы в начале и в конце записи", "beep", a.beep),
+            flag_field("led", "Зажигать индикатор CapsLock во время записи", "led", not a.no_led),
+            flag_field("space", "Ставить пробел после вставленного текста", "trailing_space", a.trailing_space),
+            flag_field("restore", "Возвращать прежнее содержимое буфера обмена", "restore_clipboard",
+                       not a.no_restore_clipboard),
+            flag_field("keep_mic", "Держать микрофон открытым (нет задержки в начале записи)", "keep_mic_open",
+                       a.keep_mic_open, restart=True),
+            flag_field("updates", "Автоматически проверять обновления (раз в день)", "update_check", a.update_check),
         ]
 
     def _settings_thread(self) -> None:
         try:
             fields = self._settings_fields()
-            form = {"title": "Voice Drop — настройки", "args_file": ARGS_FILE, "site_url": SITE_URL, "fields": fields}
+            form = {"title": "Voice Drop — настройки", "config_file": CONFIG_FILE, "site_url": SITE_URL,
+                    "fields": fields}
             try:
                 values = run_settings_form(form)
             except Exception as e:
-                log.warning("Окно настроек не открылось (%s). Нужен пакет python3-tk; открываю файл параметров.", e)
-                notify("Окно настроек не открылось, открываю файл параметров. Подробности в логе.")
-                update_args_file(ARGS_FILE)  # создать файл, если его нет
-                subprocess.Popen(["xdg-open", ARGS_FILE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                log.warning("Окно настроек не открылось (%s). Нужен пакет python3-tk; открываю файл настроек.", e)
+                notify("Окно настроек не открылось, открываю файл настроек. Подробности в логе.")
+                if not os.path.exists(CONFIG_FILE):
+                    save_config(CONFIG_FILE, {}, build_parser())
+                subprocess.Popen(["xdg-open", CONFIG_FILE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return
             if values is not None:
                 self.apply_settings(fields, values)
@@ -599,11 +603,11 @@ class App:
             self.settings_busy.release()
 
     def apply_settings(self, fields: list[dict], values: dict) -> None:
-        add, valued, flags, changed = settings_to_args(fields, values)
+        changes, changed = settings_to_config(fields, values)
         if not changed:
             return
-        update_args_file(ARGS_FILE, valued, flags, add)
-        log.info("Настройки сохранены (%s): %s", ", ".join(sorted(changed)), ARGS_FILE)
+        update_config(CONFIG_FILE, changes, build_parser())
+        log.info("Настройки сохранены (%s): %s", ", ".join(sorted(changed)), CONFIG_FILE)
         if any(f.get("restart") for f in fields if f["id"] in changed):
             self.restart()
             return
@@ -634,8 +638,13 @@ class App:
     def check_updates_now(self) -> None:
         def run():
             try:
-                if self.updates.check() is None:
+                info = self.updates.check(announce=False)
+                if info is None:
                     notify("У вас последняя версия ({v}).", v=self.updates.current)
+                    return
+                log.info("Доступна новая версия %s: %s", info["version"], info["page"])
+                self.tray.show_update(info["version"])  # пункт меню — если сейчас выберут «Позже»
+                self.install_update()  # сразу окно «Что нового» с кнопками «Установить» / «Позже»
             except Exception as e:
                 log.warning("Проверка обновлений не удалась: %s", e)
                 notify("Не удалось проверить обновления: {e}", e=e)
@@ -676,7 +685,7 @@ class App:
             self.update_busy.release()
 
     def restart(self, via_launcher: bool = False) -> None:
-        """Перезапуск процесса с теми же параметрами командной строки (файл параметров перечитается).
+        """Перезапуск процесса с теми же параметрами командной строки (config.yaml перечитается).
         via_launcher: после обновления пакета — через /usr/bin/voice-drop, он обновит окружение Python."""
         log.info("Перезапуск, чтобы применить настройки")
         notify("Перезапускаю Voice Drop, чтобы применить настройки…")
@@ -767,7 +776,8 @@ class App:
 
 
 # ======================================================================== main
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
+    """Параметры командной строки; значения по умолчанию для них берутся из config.yaml."""
     p = argparse.ArgumentParser(description="Voice Drop — голосовой ввод по удержанию CapsLock (GigaAM-v3 от Сбера)")
     p.add_argument("--key", default="KEY_CAPSLOCK", help="клавиша evdev, напр. KEY_RIGHTCTRL, KEY_F12")
     p.add_argument("--model", default="gigaam-v3-e2e-rnnt",
@@ -799,11 +809,25 @@ def main() -> None:
     p.add_argument("--speed", type=float, default=4.0, help=argparse.SUPPRESS)
     p.add_argument("--dry-asr", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-v", "--verbose", action="store_true")
-    args = p.parse_args(read_args_file(ARGS_FILE) + sys.argv[1:])
+    return p
+
+
+def main() -> None:
+    p = build_parser()
+    notes = [migrate_args_file(OLD_ARGS_FILE, CONFIG_FILE, build_parser())]
+    cfg, warnings = load_config(CONFIG_FILE)
+    defaults, bad = config_defaults(cfg, p)
+    p.set_defaults(**defaults)
+    args = p.parse_args(sys.argv[1:])
 
     set_lang(args.lang)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for note in notes:
+        if note:
+            log.info("%s", note)
+    for w in warnings + [f"{CONFIG_FILE}: {x}" for x in bad]:
+        log.warning("%s", w)
 
     if args.list_devices:
         try:
@@ -834,7 +858,7 @@ def main() -> None:
     except AudioHang as e:
         log.error("%s", e)
         notify("Звуковая подсистема не отвечает, Voice Drop не запущен. Подробности в логе.")
-        tray.set("error", "Voice Drop: звуковая подсистема не отвечает")
+        tray.set("error", "Звуковая подсистема не отвечает")
         time.sleep(3)
         tray.close()
         os._exit(2)  # поток с зависшим импортом не даст выйти обычным способом

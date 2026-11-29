@@ -106,7 +106,11 @@ def main() -> None:
 
     menu = Gtk.Menu()
     set_lang(os.environ.get("VOICE_DROP_LANG"))
-    status_item = Gtk.MenuItem(label=tr("Voice Drop: загрузка модели…"))
+    version = os.environ.get("VOICE_DROP_VERSION", "").strip()
+    header = Gtk.MenuItem(label=f"Voice Drop {version}".strip())  # заголовок меню: название и версия
+    header.set_sensitive(False)
+    menu.append(header)
+    status_item = Gtk.MenuItem(label=tr("Загрузка модели…"))
     status_item.set_sensitive(False)
     menu.append(status_item)
     menu.append(Gtk.SeparatorMenuItem())
@@ -133,7 +137,7 @@ def main() -> None:
         if cmd == "state" and arg in COLORS:
             ind.set_icon_full(f"voice-drop-{arg}", arg)
         elif cmd == "title":
-            ind.set_title(arg)
+            ind.set_title(f"Voice Drop: {arg}")  # подсказка у значка — с названием программы
             status_item.set_label(arg)
         elif cmd == "update":
             if arg:

@@ -4,7 +4,7 @@
 
 Запускается основной программой отдельным процессом. В stdin получает JSON с описанием формы:
 
-    {"title": "...", "args_file": "путь к файлу параметров",
+    {"title": "...", "config_file": "путь к config.yaml (кнопка «Файл настроек…»)",
      "ok_label": "Сохранить", "cancel_label": "Отмена",   (необязательно)
      "lang": "ru" | "en",                                  (необязательно: язык подписей окна)
      "site_url": "https://…",                              (необязательно: ссылка «Сайт программы»)
@@ -55,7 +55,7 @@ def normalize(form: dict) -> dict:
         else:
             continue
         fields.append(f)
-    return {"title": form.get("title") or tr("Voice Drop — настройки"), "args_file": form.get("args_file"),
+    return {"title": form.get("title") or tr("Voice Drop — настройки"), "config_file": form.get("config_file"),
             "site_url": form.get("site_url"),
             "ok_label": form.get("ok_label") or tr("Сохранить"),
             "cancel_label": form.get("cancel_label") or tr("Отмена"),
@@ -186,13 +186,13 @@ def run(form: dict) -> dict | None:
     buttons = ttk.Frame(frame)
     buttons.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(14, 0))
     buttons.columnconfigure(1, weight=1)
-    if form.get("args_file"):
-        ttk.Button(buttons, text=tr("Файл параметров…"),
-                   command=lambda: open_file(form["args_file"])).grid(row=0, column=0, sticky="w")
+    if form.get("config_file"):
+        ttk.Button(buttons, text=tr("Файл настроек…"),
+                   command=lambda: open_file(form["config_file"])).grid(row=0, column=0, sticky="w")
     if form.get("site_url"):
         link = ttk.Label(buttons, text=tr("Сайт программы"), foreground="#1a63c9", cursor="hand2",
                          font=("TkDefaultFont", 10, "underline"))
-        link.grid(row=0, column=1, sticky="w", padx=(12 if form.get("args_file") else 0, 12))
+        link.grid(row=0, column=1, sticky="w", padx=(12 if form.get("config_file") else 0, 12))
         link.bind("<Button-1>", lambda _e: open_url(form["site_url"]))
     ttk.Button(buttons, text=form["cancel_label"], command=cancel).grid(row=0, column=2, padx=(0, 8))
     ok = ttk.Button(buttons, text=form["ok_label"], command=save)

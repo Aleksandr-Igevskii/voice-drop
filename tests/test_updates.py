@@ -119,6 +119,15 @@ def test_checker_respects_flag_and_announces_once():
     assert c.found["version"] == "1.3.0"
 
 
+def test_manual_check_does_not_announce():
+    found = []
+    c = core.UpdateChecker("1.2.0", DEB, enabled=lambda: True, on_found=found.append,
+                           fetch=lambda url: json.dumps(release()).encode())
+    assert c.check(announce=False)["version"] == "1.3.0"
+    assert c.check()["version"] == "1.3.0"  # фоновая проверка потом не напоминает об этой же версии
+    assert found == [] and c.found["version"] == "1.3.0"
+
+
 def test_checker_survives_network_errors():
     found = []
 

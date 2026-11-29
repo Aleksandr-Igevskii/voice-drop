@@ -1,6 +1,6 @@
 """
 Общая часть Voice Drop для Linux и Windows: нарезка записи на фразы по паузам,
-распознавание моделью GigaAM-v3 (onnx-asr), сессия диктовки, файл параметров
+распознавание моделью GigaAM-v3 (onnx-asr), сессия диктовки, файл настроек (config.yaml)
 и режим проверки на WAV-файле.
 
 Лежит рядом с voice_drop.py / voice_drop_win.py (в пакете и в установке),
@@ -217,9 +217,155 @@ def load_sounddevice(timeout: float, help_text: str | None = None):
     return run_with_timeout(imp, timeout, "import sounddevice (инициализация PortAudio)", **kw)
 
 
-# ======================================================================== файл параметров
+# ======================================================================== файл настроек (YAML)
+CONFIG_NAME = "config.yaml"
+
+# ключ в config.yaml → (dest параметра командной строки, инвертировать ли галочку)
+CONFIG_KEYS: dict[str, tuple[str, bool]] = {
+    "lang": ("lang", False),
+    "key": ("key", False),
+    "model": ("model", False),
+    "quantization": ("quantization", False),
+    "device": ("device", False),
+    "source": ("source", False),
+    "method": ("method", False),
+    "paste": ("paste", False),
+    "beep": ("beep", False),
+    "led": ("no_led", True),
+    "trailing_space": ("trailing_space", False),
+    "restore_clipboard": ("no_restore_clipboard", True),
+    "keep_mic_open": ("keep_mic_open", False),
+    "update_check": ("update_check", False),
+    "tray": ("no_tray", True),
+    "audio_timeout": ("audio_timeout", False),
+}
+
+CONFIG_HEADER = """\
+# Настройки Voice Drop. Обычно их меняют в окне «Настройки…» (меню капли в трее),
+# но файл можно править и вручную: после правки перезапустите программу.
+# Здесь записано только то, что отличается от значений по умолчанию.
+#
+# Ключи (в скобках — значение по умолчанию):
+{keys}
+"""
+
+
+def load_config(path: str) -> tuple[dict, list[str]]:
+    """Читает config.yaml: (настройки, предупреждения). Нет файла — пустые настройки."""
+    import yaml
+
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = yaml.safe_load(f)
+    except FileNotFoundError:
+        return {}, []
+    except (OSError, yaml.YAMLError) as e:
+        return {}, [f"{path}: файл настроек не прочитан, работаю с настройками по умолчанию ({e})"]
+    if data is None:
+        return {}, []
+    if not isinstance(data, dict):
+        return {}, [f"{path}: ожидался словарь «ключ: значение», файл пропущен"]
+    warnings = [f"{path}: неизвестный ключ «{k}», пропущен" for k in data if k not in CONFIG_KEYS]
+    return {k: v for k, v in data.items() if k in CONFIG_KEYS}, warnings
+
+
+def config_defaults(cfg: dict, parser) -> tuple[dict, list[str]]:
+    """Настройки из файла → значения по умолчанию для argparse ({dest: значение}, предупреждения).
+
+    Параметры командной строки по-прежнему важнее файла. Значения проверяются так же, как
+    в командной строке (варианты, тип); неподходящие пропускаются с предупреждением.
+    """
+    import argparse
+
+    actions: dict[str, list] = {}
+    for act in parser._actions:
+        actions.setdefault(act.dest, []).append(act)
+    out: dict = {}
+    warnings: list[str] = []
+    for key, value in cfg.items():
+        dest, invert = CONFIG_KEYS[key]
+        acts = actions.get(dest)
+        if not acts:
+            continue  # ключ другой ОС (например, led на Windows)
+        act = acts[0]
+        if isinstance(act, (argparse._StoreTrueAction, argparse._StoreFalseAction)):
+            if not isinstance(value, bool):
+                warnings.append(f"{key}: нужно true или false, а не «{value}»")
+                continue
+            out[dest] = (not value) if invert else value
+            continue
+        if value is None:
+            out[dest] = None
+            continue
+        if act.type is not None:
+            try:
+                value = act.type(value)
+            except (TypeError, ValueError):
+                warnings.append(f"{key}: неподходящее значение «{value}»")
+                continue
+        elif not isinstance(value, str):
+            value = str(value)
+        if act.choices is not None and value not in act.choices:
+            warnings.append(f"{key}: «{value}» нет среди вариантов ({', '.join(map(str, act.choices))})")
+            continue
+        out[dest] = value
+    return out, warnings
+
+
+def config_from_args(args, defaults) -> dict:
+    """Настройки, отличающиеся от значений по умолчанию, в виде ключей config.yaml."""
+    cfg = {}
+    for key, (dest, invert) in CONFIG_KEYS.items():
+        if not hasattr(args, dest):
+            continue
+        v, d = getattr(args, dest), getattr(defaults, dest)
+        if v != d:
+            cfg[key] = (not v) if invert else v
+    return cfg
+
+
+def save_config(path: str, cfg: dict, parser=None) -> None:
+    """Записывает config.yaml (атомарно): шапка-подсказка со всеми ключами, затем заданные значения."""
+    import yaml
+
+    lines = []
+    if parser is not None:
+        defaults = parser.parse_args([])
+        for key, (dest, invert) in CONFIG_KEYS.items():
+            if hasattr(defaults, dest):
+                d = getattr(defaults, dest)
+                d = (not d) if invert else d
+                shown = yaml.safe_dump(d, default_flow_style=True).strip().removesuffix("...").strip()
+                lines.append(f"#   {key} ({shown})")
+    text = CONFIG_HEADER.format(keys="\n".join(lines) or "#   см. README")
+    ordered = {k: cfg[k] for k in CONFIG_KEYS if k in cfg}
+    if ordered:
+        text += "\n" + yaml.safe_dump(ordered, allow_unicode=True, default_flow_style=False, sort_keys=False)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def update_config(path: str, changes: dict, parser) -> dict:
+    """Меняет ключи в config.yaml: значение None или равное значению по умолчанию убирает ключ.
+    Остальные ключи (в том числе вписанные вручную) сохраняются. Возвращает новые настройки."""
+    cfg, _ = load_config(path)
+    defaults = parser.parse_args([])
+    for key, value in changes.items():
+        dest, invert = CONFIG_KEYS[key]
+        d = getattr(defaults, dest, None)
+        d = (not d) if invert and isinstance(d, bool) else d
+        if value is None or value == d:
+            cfg.pop(key, None)
+        else:
+            cfg[key] = value
+    save_config(path, cfg, parser)
+    return cfg
+
+
 def _split_line(line: str, posix: bool) -> list[str]:
-    """Разбивает строку файла параметров на слова (без комментария). Бросает ValueError на незакрытой кавычке."""
     if posix:
         return shlex.split(line, comments=True)
     out: list[str] = []
@@ -232,19 +378,9 @@ def _split_line(line: str, posix: bool) -> list[str]:
     return out
 
 
-def _quote(t: str, posix: bool) -> str:
-    if posix:
-        return shlex.quote(t)
-    return f'"{t}"' if (not t or any(c.isspace() for c in t) or "#" in t) else t
-
-
 def read_args_file(path: str, posix: bool = True) -> list[str]:
-    """Параметры из файла настроек: по одному или несколько на строке, #-комментарии.
-
-    posix=True (Linux): кавычки и экранирование как в shell.
-    posix=False (Windows): обратные слэши путей не трогаем, а кавычки вокруг значения
-    снимаем: --device "USB Mic" → USB Mic.
-    """
+    """Параметры из старого файла args / args.txt (до версии 1.5): по одному или несколько на строке,
+    #-комментарии. posix=False (Windows): обратные слэши путей не трогаем, кавычки вокруг значения снимаем."""
     try:
         with open(path, encoding="utf-8-sig") as f:
             lines = f.readlines()
@@ -259,54 +395,20 @@ def read_args_file(path: str, posix: bool = True) -> list[str]:
     return out
 
 
-def update_args_file(path: str, valued: tuple[str, ...] = (), flags: tuple[str, ...] = (),
-                     add: list[list[str]] | None = None, posix: bool = True) -> None:
-    """Убирает из файла параметров опции valued (вместе со значением) и флаги flags, затем дописывает add
-    (список строк вида ["--device", "USB Mic"] или ["--beep"]).
-
-    Комментарии и остальные строки сохраняются как были; строка, где была убранная опция,
-    пересобирается из оставшихся слов. Запись атомарная (через временный файл).
-    """
+def migrate_args_file(old_path: str, new_path: str, parser, posix: bool = True) -> str | None:
+    """Переносит старый файл параметров в config.yaml (один раз, если config.yaml ещё нет).
+    Старый файл переименовывается в *.old. Возвращает сообщение для лога или None."""
+    if os.path.exists(new_path) or not os.path.exists(old_path):
+        return None
+    tokens = read_args_file(old_path, posix)
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            lines = f.read().splitlines()
-    except FileNotFoundError:
-        lines = []
-
-    def name(t: str) -> str:
-        return t.split("=", 1)[0]
-
-    out: list[str] = []
-    for line in lines:
-        try:
-            toks = _split_line(line, posix)
-        except ValueError:
-            out.append(line)
-            continue
-        if not any(name(t) in valued or t in flags for t in toks):
-            out.append(line)
-            continue
-        keep: list[str] = []
-        skip_value = False
-        for t in toks:
-            if skip_value:
-                skip_value = False
-                continue
-            if name(t) in valued:
-                skip_value = "=" not in t
-                continue
-            if t in flags:
-                continue
-            keep.append(t)
-        if keep:
-            out.append(" ".join(_quote(t, posix) for t in keep))
-    for opt in add or []:
-        out.append(" ".join([opt[0]] + [_quote(v, posix) for v in opt[1:]]))
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write("\n".join(out) + "\n")
-    os.replace(tmp, path)
+        args = parser.parse_args(tokens)
+    except SystemExit:
+        return f"{old_path}: не удалось разобрать старые параметры, перенос пропущен"
+    cfg = config_from_args(args, parser.parse_args([]))
+    save_config(new_path, cfg, parser)
+    os.replace(old_path, old_path + ".old")
+    return f"Настройки перенесены из {old_path} в {new_path}"
 
 
 # ======================================================================== выбор микрофона
@@ -372,46 +474,38 @@ def mic_field(items: list[dict], kind: str | None, value: str | None) -> dict:
             "value": f"{kind}:{value}" if kind and value else ""}
 
 
-def choice_field(fid: str, label: str, opt: str, options, value, default, restart=False, hint=None) -> dict:
-    """Выпадающий список; подписи (label, hint, названия вариантов) переводятся на язык интерфейса."""
+def choice_field(fid: str, label: str, key: str, options, value, default, restart=False, hint=None) -> dict:
+    """Выпадающий список для ключа key в config.yaml; подписи (label, hint, названия вариантов)
+    переводятся на язык интерфейса."""
     options = [[o[0], tr(o[1])] for o in options]
     if value not in [o[0] for o in options]:
-        options.append([value, str(value)])  # значение задано вручную в файле параметров
-    return {"id": fid, "type": "choice", "label": tr(label), "opt": opt, "default": default,
+        options.append([value, str(value)])  # значение задано вручную в файле настроек
+    return {"id": fid, "type": "choice", "label": tr(label), "key": key, "default": default,
             "options": options, "value": value, "restart": restart, "hint": tr(hint) if hint else None}
 
 
-def flag_field(fid: str, label: str, flag: str, value: bool, flag_when: bool, restart=False,
-               also_remove: tuple[str, ...] = ()) -> dict:
-    """Галочка; флаг flag пишется в параметры, когда галочка == flag_when."""
-    return {"id": fid, "type": "bool", "label": tr(label), "flag": flag, "flag_when": flag_when,
-            "value": value, "restart": restart, "also_remove": list(also_remove)}
+def flag_field(fid: str, label: str, key: str, value: bool, restart=False) -> dict:
+    """Галочка для ключа key в config.yaml (true / false)."""
+    return {"id": fid, "type": "bool", "label": tr(label), "key": key, "value": bool(value), "restart": restart}
 
 
-def settings_to_args(fields: list[dict], values: dict) -> tuple[list[list[str]], tuple, tuple, set]:
-    """Значения формы → (что дописать, какие опции со значением убрать, какие флаги убрать, id изменённых полей)."""
-    add: list[list[str]] = []
-    valued: list[str] = []
-    flags: list[str] = []
+def settings_to_config(fields: list[dict], values: dict) -> tuple[dict, set]:
+    """Значения формы → (изменения для config.yaml {ключ: значение или None}, id изменённых полей).
+    None — убрать ключ (вернуть значение по умолчанию). Неизменённые поля в файл не пишутся."""
+    changes: dict = {}
     changed: set = set()
     for f in fields:
         v = values.get(f["id"], f["value"])
-        if v != f["value"]:
-            changed.add(f["id"])
+        if v == f["value"]:
+            continue
+        changed.add(f["id"])
         if f.get("mic"):
-            valued += ["--device", "--source"]
             kind, _, val = str(v).partition(":")
-            if kind in ("device", "source") and val:
-                add.append([f"--{kind}", val])
-        elif f["type"] == "choice":
-            valued.append(f["opt"])
-            if v != f["default"]:
-                add.append([f["opt"], v])
+            changes["device"] = val if kind == "device" and val else None
+            changes["source"] = val if kind == "source" and val else None
         else:
-            flags += [f["flag"], *f.get("also_remove", [])]
-            if bool(v) == f["flag_when"]:
-                add.append([f["flag"]])
-    return add, tuple(valued), tuple(flags), changed
+            changes[f["key"]] = v
+    return changes, changed
 
 
 def run_settings_form(form: dict, python: str | None = None) -> dict | None:
@@ -590,13 +684,16 @@ class UpdateChecker:
         self._announced: str | None = None
         self._stop = threading.Event()
 
-    def check(self) -> dict | None:
+    def check(self, announce: bool = True) -> dict | None:
+        """Проверяет новую версию. announce=False — ручная проверка: вызывающий сам предложит обновиться,
+        поэтому on_found не вызывается (и фоновая проверка потом не напомнит об этой версии ещё раз)."""
         info = check_latest(self.current, self.asset_pattern, self.fetch)
         if info:
             self.found = info
             if info["version"] != self._announced:
                 self._announced = info["version"]
-                self.on_found(info)
+                if announce:
+                    self.on_found(info)
         return info
 
     def _loop(self, first_delay: float, interval: float) -> None:

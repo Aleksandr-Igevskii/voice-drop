@@ -34,14 +34,13 @@ def tr(text: str, **kw) -> str:
 
 EN: dict[str, str] = {
     # значок в трее и меню
-    "Voice Drop: загрузка модели…": "Voice Drop: loading the model…",
-    "Voice Drop: держите {key} и говорите": "Voice Drop: hold {key} and speak",
-    "Voice Drop: держите {key}": "Voice Drop: hold {key}",
-    "Voice Drop: запись": "Voice Drop: recording",
-    "Voice Drop: распознавание": "Voice Drop: recognizing",
-    "Voice Drop: ошибка (см. лог)": "Voice Drop: error (see the log)",
-    "Voice Drop: звуковая подсистема не отвечает": "Voice Drop: the sound system is not responding",
-    "Voice Drop: звук не отвечает": "Voice Drop: sound is not responding",
+    "Загрузка модели…": "Loading the model…",
+    "Держите {key} и говорите": "Hold {key} and speak",
+    "Запись": "Recording",
+    "Распознавание": "Recognizing",
+    "Ошибка (см. лог)": "Error (see the log)",
+    "Звуковая подсистема не отвечает": "The sound system is not responding",
+    "Звук не отвечает": "Sound is not responding",
     "Установить обновление": "Install update",
     "Установить обновление {v}": "Install update {v}",
     "Настройки…": "Settings…",
@@ -68,8 +67,8 @@ EN: dict[str, str] = {
     "Пользователь в группе input? (после установки пакета нужно перелогиниться)":
         "No keyboard with the selected key was found. Is the user in the input group? "
         "(log out and back in after installing the package)",
-    "Окно настроек не открылось, открываю файл параметров. Подробности в логе.":
-        "The settings window did not open, opening the parameters file instead. See the log for details.",
+    "Окно настроек не открылось, открываю файл настроек. Подробности в логе.":
+        "The settings window did not open, opening the settings file instead. See the log for details.",
     "Настройки применены.": "Settings applied.",
     "Перезапускаю Voice Drop, чтобы применить настройки…": "Restarting Voice Drop to apply the settings…",
     "Доступна версия {v}. Установить: меню капли в трее → «Установить обновление».":
@@ -91,7 +90,7 @@ EN: dict[str, str] = {
     "Voice Drop — настройки": "Voice Drop — settings",
     "Сохранить": "Save",
     "Отмена": "Cancel",
-    "Файл параметров…": "Parameters file…",
+    "Файл настроек…": "Settings file…",
     "* программа перезапустится, чтобы применить": "* the program will restart to apply",
     "{v} (не найден)": "{v} (not found)",
     "Язык интерфейса": "Interface language",

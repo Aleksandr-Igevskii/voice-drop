@@ -42,25 +42,35 @@ language, the record key, the model, the paste method and the other parameters b
 checkboxes apply immediately; the language, key, model and “Keep the microphone open” apply after the app
 restarts automatically.
 
-Everything chosen in the window is stored in `%APPDATA%\voice-drop\args.txt` (the “Parameters file…” button).
-You can also add parameters there by hand; after editing it manually, choose “Quit” in the tray and start
-the app again from the Start menu.
+Everything chosen in the window is stored in the YAML file `%APPDATA%\voice-drop\config.yaml` (the “Settings file…” button).
+You can also edit it by hand; afterwards choose “Quit” in the tray and start the app again from the Start menu.
+Example:
 
-| Parameter | Purpose |
-|---|---|
-| `--method type` | type the text character by character instead of using the clipboard: slower, but the clipboard is untouched |
-| `--paste shift+insert` | a different paste shortcut (Ctrl+V by default) |
-| `--key f13` | a different key: `scrolllock`, `pause`, `rctrl`, `ralt`, `apps`, `f1`–`f15` |
-| `--model gigaam-v3-e2e-ctc` | slightly faster, slightly less accurate |
-| `--model gigaam-multilingual-ctc` | Russian + English, Kazakh, Kyrgyz, Uzbek (no punctuation) |
-| `--keep-mic-open` | the microphone is always open: no delay at the start of recording |
-| `--device N` | choose a microphone by number or name; quote names with spaces: `--device "USB Mic"` |
-| `--beep` | beep at the start and end of recording (off by default) |
-| `--no-trailing-space` | don’t add a space after the inserted text |
-| `--no-restore-clipboard` | don’t restore the previous clipboard contents |
-| `--lang en` | English interface (default `ru`; same as “Interface language” in the settings window) |
-| `--no-update-check` | don’t check for updates (same as unchecking the box in the settings window) |
-| `--audio-timeout 30` | how many seconds to wait for the sound system before showing an error (15 by default) |
+```yaml
+key: rctrl
+beep: true
+method: type
+```
+
+The keys and their defaults are listed at the top of the file itself and in the table below. Command-line
+parameters take precedence over the file. The old `args.txt` file from versions before 1.5 is converted to `config.yaml`
+automatically (it stays next to it as `args.txt.old`).
+
+| In `config.yaml` | On the command line | Purpose |
+|---|---|---|
+| `method: type` | `--method type` | type the text character by character instead of using the clipboard: slower, but the clipboard is untouched |
+| `paste: shift+insert` | `--paste shift+insert` | a different paste shortcut (Ctrl+V by default) |
+| `key: f13` | `--key f13` | a different key: `scrolllock`, `pause`, `rctrl`, `ralt`, `apps`, `f1`–`f15` |
+| `model: gigaam-v3-e2e-ctc` | `--model gigaam-v3-e2e-ctc` | slightly faster, slightly less accurate |
+| `model: gigaam-multilingual-ctc` | `--model gigaam-multilingual-ctc` | Russian + English, Kazakh, Kyrgyz, Uzbek (no punctuation) |
+| `keep_mic_open: true` | `--keep-mic-open` | the microphone is always open: no delay at the start of recording |
+| `device: "USB Mic"` | `--device N` | choose a microphone by number or name; quote names with spaces: `--device "USB Mic"` |
+| `beep: true` | `--beep` | beep at the start and end of recording (off by default) |
+| `trailing_space: false` | `--no-trailing-space` | don’t add a space after the inserted text |
+| `restore_clipboard: false` | `--no-restore-clipboard` | don’t restore the previous clipboard contents |
+| `lang: en` | `--lang en` | English interface (default `ru`; same as “Interface language” in the settings window) |
+| `update_check: false` | `--no-update-check` | don’t check for updates (same as unchecking the box in the settings window) |
+| `audio_timeout: 30` | `--audio-timeout 30` | how many seconds to wait for the sound system before showing an error (15 by default) |
 
 To list microphones:
 `%LOCALAPPDATA%\voice-drop\venv\Scripts\python.exe %LOCALAPPDATA%\voice-drop\voice_drop_win.py --list-devices`

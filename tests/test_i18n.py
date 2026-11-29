@@ -79,7 +79,7 @@ def test_settings_fields_translated():
     import voice_drop_core as core
     try:
         i18n.set_lang("en")
-        f = core.choice_field("model", "Модель распознавания", "--model", core.MODELS, "gigaam-v3-e2e-ctc",
+        f = core.choice_field("model", "Модель распознавания", "model", core.MODELS, "gigaam-v3-e2e-ctc",
                               "gigaam-v3-e2e-rnnt", hint=core.MODEL_HINT)
         assert f["label"] == "Recognition model" and f["hint"].startswith("The new model")
         assert ["gigaam-v3-e2e-ctc", "GigaAM v3 with punctuation, faster"] in f["options"]

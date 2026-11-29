@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Запуск Voice Drop. При сборке deb (build.sh) @LIBDIR@ заменяется на /usr/lib/voice-drop.
-# Дополнительные параметры можно положить в ~/.config/voice-drop/args (например: --paste ctrl+v --beep);
+# Настройки хранятся в ~/.config/voice-drop/config.yaml (например: paste: ctrl+v, beep: true);
 # этот файл читает сам voice_drop.py.
 LIBDIR="@LIBDIR@"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"

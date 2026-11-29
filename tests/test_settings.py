@@ -1,4 +1,4 @@
-"""Окно настроек: файл параметров, перевод значений формы в параметры, список микрофонов."""
+"""Окно настроек: config.yaml, перевод значений формы в настройки, список микрофонов."""
 import json
 import sys
 import types
@@ -8,76 +8,114 @@ import voice_drop_core as core
 import voice_drop_settings as ui
 
 
-# ---------------------------------------------------------------- update_args_file
-def _file(tmp_path, text):
-    p = tmp_path / "args"
-    p.write_text(text, encoding="utf-8")
-    return str(p)
+# ---------------------------------------------------------------- config.yaml
+def _parser():
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--key", default="KEY_CAPSLOCK")
+    p.add_argument("--paste", default="shift+insert", choices=["shift+insert", "ctrl+v"])
+    p.add_argument("--device", default=None)
+    p.add_argument("--source", default=None)
+    p.add_argument("--beep", action="store_true")
+    p.add_argument("--no-beep", action="store_false", dest="beep")
+    p.add_argument("--no-led", action="store_true")
+    p.add_argument("--no-trailing-space", dest="trailing_space", action="store_false")
+    p.add_argument("--audio-timeout", type=float, default=15.0)
+    return p
 
 
-def test_update_keeps_comments_and_other_options(tmp_path):
-    p = _file(tmp_path, '# мои настройки\n--device "Old Mic" --beep\n--paste ctrl+v  # в терминале не работает\n')
-    core.update_args_file(p, valued=("--device", "--source"), flags=("--beep",), add=[["--source", "usb mic"]])
-    text = open(p, encoding="utf-8").read()
-    assert text.splitlines() == ["# мои настройки", "--paste ctrl+v  # в терминале не работает",
-                                 "--source 'usb mic'"]
-    assert core.read_args_file(p) == ["--paste", "ctrl+v", "--source", "usb mic"]
+def test_config_roundtrip_and_cli_override(tmp_path):
+    path = str(tmp_path / "sub" / "config.yaml")
+    core.save_config(path, {"device": "USB Mic: ÜÄ", "beep": True, "led": False}, _parser())
+    text = open(path, encoding="utf-8").read()
+    assert text.startswith("# Настройки Voice Drop") and "#   paste (shift+insert)" in text
+    cfg, warnings = core.load_config(path)
+    assert cfg == {"device": "USB Mic: ÜÄ", "beep": True, "led": False} and warnings == []
+    p = _parser()
+    defaults, bad = core.config_defaults(cfg, p)
+    assert defaults == {"device": "USB Mic: ÜÄ", "beep": True, "no_led": True} and bad == []
+    p.set_defaults(**defaults)
+    args = p.parse_args(["--device", "Other"])  # командная строка важнее файла
+    assert (args.device, args.beep, args.no_led) == ("Other", True, True)
 
 
-def test_update_handles_equals_syntax_and_flags(tmp_path):
-    p = _file(tmp_path, "--model=gigaam-v3-e2e-ctc --no-led --key KEY_F12\n")
-    core.update_args_file(p, valued=("--model",), flags=("--no-led",), add=[["--keep-mic-open"]])
-    assert core.read_args_file(p) == ["--key", "KEY_F12", "--keep-mic-open"]
+def test_config_bad_values_are_skipped(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("paste: alt+v\nbeep: yes please\naudio_timeout: abc\nled: false\nfoo: 1\n", encoding="utf-8")
+    cfg, warnings = core.load_config(str(path))
+    assert "foo" not in cfg and any("foo" in w for w in warnings)
+    defaults, bad = core.config_defaults(cfg, _parser())
+    assert defaults == {"no_led": True}
+    assert len(bad) == 3
 
 
-def test_update_windows_quoting(tmp_path):
-    p = _file(tmp_path, "\ufeff# Параметры\n--device \"Mic (USB), MME\"\n--test-file C:\\a\\b.wav\n")
-    core.update_args_file(p, valued=("--device",), add=[["--device", "Микрофон (Realtek(R) Audio), MME"]],
-                          posix=False)
-    assert core.read_args_file(p, posix=False) == ["--test-file", "C:\\a\\b.wav",
-                                                   "--device", "Микрофон (Realtek(R) Audio), MME"]
+def test_config_broken_or_missing_file(tmp_path):
+    assert core.load_config(str(tmp_path / "nope.yaml")) == ({}, [])
+    path = tmp_path / "config.yaml"
+    path.write_text("key: [unclosed\n", encoding="utf-8")
+    cfg, warnings = core.load_config(str(path))
+    assert cfg == {} and "не прочитан" in warnings[0]
+    path.write_text("- just\n- a list\n", encoding="utf-8")
+    assert core.load_config(str(path))[0] == {}
 
 
-def test_update_creates_missing_file(tmp_path):
-    p = str(tmp_path / "sub" / "args")
-    core.update_args_file(p, add=[["--beep"]])
-    assert core.read_args_file(p) == ["--beep"]
+def test_update_config_keeps_manual_keys_and_drops_defaults(tmp_path):
+    path = str(tmp_path / "config.yaml")
+    core.save_config(path, {"audio_timeout": 30.0, "beep": True, "key": "KEY_F12"}, _parser())
+    cfg = core.update_config(path, {"beep": False, "key": "KEY_CAPSLOCK", "led": False}, _parser())
+    assert cfg == {"audio_timeout": 30.0, "led": False}
+    assert core.load_config(path)[0] == cfg
 
 
-def test_update_keeps_unparsable_line(tmp_path):
-    p = _file(tmp_path, '--device "broken\n--beep\n')
-    core.update_args_file(p, flags=("--beep",))
-    assert open(p, encoding="utf-8").read() == '--device "broken\n'
+def test_migrate_old_args_file(tmp_path):
+    old = tmp_path / "args"
+    old.write_text('# мои настройки\n--device "USB Mic" --beep\n--no-led --paste ctrl+v\n', encoding="utf-8")
+    new = str(tmp_path / "config.yaml")
+    msg = core.migrate_args_file(str(old), new, _parser())
+    assert "перенесены" in msg and not old.exists() and (tmp_path / "args.old").exists()
+    assert core.load_config(new)[0] == {"device": "USB Mic", "paste": "ctrl+v", "beep": True, "led": False}
+    assert core.migrate_args_file(str(old), new, _parser()) is None  # второй раз ничего не делает
 
 
-# ---------------------------------------------------------------- форма → параметры
+def test_migrate_windows_args_and_unparsable(tmp_path):
+    old = tmp_path / "args.txt"
+    old.write_text('\ufeff--device "Mic (USB), MME"\n--no-trailing-space\n', encoding="utf-8")
+    new = str(tmp_path / "config.yaml")
+    core.migrate_args_file(str(old), new, _parser(), posix=False)
+    assert core.load_config(new)[0] == {"device": "Mic (USB), MME", "trailing_space": False}
+    bad = tmp_path / "bad"
+    bad.write_text("--paste alt+v\n", encoding="utf-8")
+    msg = core.migrate_args_file(str(bad), str(tmp_path / "other.yaml"), _parser())
+    assert "пропущен" in msg and bad.exists()
+
+
+# ---------------------------------------------------------------- форма → config.yaml
 def _fields():
     return [
         core.mic_field([{"kind": "source", "value": "alsa_input.usb", "label": "USB Mic"}], None, None),
-        core.choice_field("key", "Клавиша", "--key", [("KEY_CAPSLOCK", "CapsLock"), ("KEY_F12", "F12")],
+        core.choice_field("key", "Клавиша", "key", [("KEY_CAPSLOCK", "CapsLock"), ("KEY_F12", "F12")],
                           "KEY_CAPSLOCK", "KEY_CAPSLOCK", restart=True),
-        core.flag_field("beep", "Сигналы", "--beep", False, True, also_remove=("--no-beep",)),
-        core.flag_field("space", "Пробел", "--no-trailing-space", True, False),
+        core.flag_field("beep", "Сигналы", "beep", False),
+        core.flag_field("space", "Пробел", "trailing_space", True),
     ]
 
 
 def test_settings_unchanged():
     f = _fields()
-    add, valued, flags, changed = core.settings_to_args(f, {x["id"]: x["value"] for x in f})
-    assert add == [] and changed == set()
-    assert set(valued) == {"--device", "--source", "--key"}
-    assert set(flags) == {"--beep", "--no-beep", "--no-trailing-space"}
+    changes, changed = core.settings_to_config(f, {x["id"]: x["value"] for x in f})
+    assert changes == {} and changed == set()
 
 
 def test_settings_changed_values():
     values = {"mic": "source:alsa_input.usb", "key": "KEY_F12", "beep": True, "space": False}
-    add, _, _, changed = core.settings_to_args(_fields(), values)
-    assert add == [["--source", "alsa_input.usb"], ["--key", "KEY_F12"], ["--beep"], ["--no-trailing-space"]]
+    changes, changed = core.settings_to_config(_fields(), values)
+    assert changes == {"device": None, "source": "alsa_input.usb", "key": "KEY_F12", "beep": True,
+                       "trailing_space": False}
     assert changed == {"mic", "key", "beep", "space"}
 
 
 def test_choice_field_keeps_manual_value():
-    f = core.choice_field("model", "Модель", "--model", core.MODELS, "my-org/my-model", core.MODELS[0][0])
+    f = core.choice_field("model", "Модель", "model", core.MODELS, "my-org/my-model", core.MODELS[0][0])
     assert ["my-org/my-model", "my-org/my-model"] in f["options"]
 
 
@@ -210,7 +248,7 @@ def test_pulse_sources_unavailable(vd, monkeypatch):
 
 # ---------------------------------------------------------------- Linux: применение настроек
 def _linux_app(vd, tmp_path, monkeypatch, **args):
-    monkeypatch.setattr(vd, "ARGS_FILE", str(tmp_path / "args"))
+    monkeypatch.setattr(vd, "CONFIG_FILE", str(tmp_path / "config.yaml"))
     monkeypatch.setattr(vd, "notify", lambda msg, **kw: None)
     app = vd.App.__new__(vd.App)
     defaults = dict(device=None, source=None, key="KEY_CAPSLOCK", model="gigaam-v3-e2e-rnnt", paste="shift+insert",
@@ -239,8 +277,8 @@ def test_linux_apply_live_settings(vd, tmp_path, monkeypatch):
     assert (app.args.source, app.args.device) == ("usb", None)
     assert app.feedback.beep and not app.feedback.led and app.paster.combo == "ctrl+v" and not app.paster.restore
     assert not app.args.update_check
-    assert vd.read_args_file(vd.ARGS_FILE) == ["--source", "usb", "--paste", "ctrl+v", "--beep", "--no-led",
-                                               "--no-restore-clipboard", "--no-update-check"]
+    assert core.load_config(vd.CONFIG_FILE)[0] == {"source": "usb", "paste": "ctrl+v", "beep": True, "led": False,
+                                                   "restore_clipboard": False, "update_check": False}
 
 
 def test_linux_apply_restart_settings(vd, tmp_path, monkeypatch):
@@ -248,7 +286,7 @@ def test_linux_apply_restart_settings(vd, tmp_path, monkeypatch):
     fields = app._settings_fields()
     app.apply_settings(fields, {f["id"]: f["value"] for f in fields} | {"key": "KEY_RIGHTCTRL"})
     assert app.restarted
-    assert vd.read_args_file(vd.ARGS_FILE) == ["--key", "KEY_RIGHTCTRL"]
+    assert core.load_config(vd.CONFIG_FILE)[0] == {"key": "KEY_RIGHTCTRL"}
 
 
 def test_linux_mic_change_during_recording_is_deferred(vd, tmp_path, monkeypatch):
@@ -345,3 +383,26 @@ def test_linux_tray_protocol_dispatch(vd, monkeypatch):
     tray.show_update("1.3.0")
     tray.show_update(None)
     assert sent == ["update 1.3.0", "update"]
+
+
+def test_linux_manual_check_opens_update_dialog(vd, tmp_path, monkeypatch):
+    app, msgs = _update_app(vd, tmp_path, monkeypatch)
+    info = dict(app.updates.found)
+    shown, installs = [], []
+    app.updates = types.SimpleNamespace(current="1.2.0", found=info,
+                                        check=lambda announce=True: None if announce else info)
+    app.tray = types.SimpleNamespace(show_update=shown.append)
+    monkeypatch.setattr(app, "install_update", lambda: installs.append(1), raising=False)
+    monkeypatch.setattr(vd.threading, "Thread", lambda target, **kw: types.SimpleNamespace(start=target))
+    app.check_updates_now()
+    assert shown == ["1.3.0"] and installs == [1] and msgs == []
+
+
+def test_linux_manual_check_latest(vd, tmp_path, monkeypatch):
+    app, msgs = _update_app(vd, tmp_path, monkeypatch)
+    installs = []
+    app.updates = types.SimpleNamespace(current="1.3.0", found=None, check=lambda announce=True: None)
+    monkeypatch.setattr(app, "install_update", lambda: installs.append(1), raising=False)
+    monkeypatch.setattr(vd.threading, "Thread", lambda target, **kw: types.SimpleNamespace(start=target))
+    app.check_updates_now()
+    assert installs == [] and msgs == ["У вас последняя версия (1.3.0)."]
