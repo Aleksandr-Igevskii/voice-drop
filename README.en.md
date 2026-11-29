@@ -160,7 +160,7 @@ tests/         pytest on synthetic audio, no model needed
 in `web/index.html`, add its translation to `web/en.json`, otherwise the build stops and shows the missing phrase.
 
 ```bash
-pip install ruff pytest numpy
+pip install ruff pytest numpy pyyaml
 ruff check . && pytest -q
 python linux/voice_drop.py --test-file recording.wav --dry-asr   # phrase splitting without the model
 ./build.sh deb                                                    # package in dist/

@@ -32,7 +32,7 @@ jobs:
           python-version: "3.12"
       - name: ruff и pytest
         run: |
-          python -m pip install --disable-pip-version-check -q ruff pytest numpy
+          python -m pip install --disable-pip-version-check -q ruff pytest numpy pyyaml
           ruff check .
           pytest -q
       - name: Lock-файл ставится по хешам (linux)

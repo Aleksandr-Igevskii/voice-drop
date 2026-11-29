@@ -160,7 +160,7 @@ tests/         pytest на синтетическом звуке, модель �
 в `web/index.html` — добавьте перевод в `web/en.json`, иначе сборка остановится и покажет, какой фразы нет.
 
 ```bash
-pip install ruff pytest numpy
+pip install ruff pytest numpy pyyaml
 ruff check . && pytest -q
 python linux/voice_drop.py --test-file запись.wav --dry-asr   # нарезка без модели
 ./build.sh deb                                                 # пакет в dist/
