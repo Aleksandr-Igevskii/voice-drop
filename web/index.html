@@ -180,8 +180,8 @@ h2 { font-size: clamp(28px, 3.6vw, 42px); letter-spacing: -.025em; line-height: 
 .stat b { display: block; font-size: 28px; letter-spacing: -.02em; }
 .stat span { color: var(--muted); font-size: 14px; }
 
-.dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.dl .card { padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+.dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.dl .card { padding: 28px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .dl .card.hl { border-color: rgba(79,179,255,.55); box-shadow: 0 0 0 4px rgba(79,179,255,.10); }
 .os { display: flex; align-items: center; gap: 12px; }
 .os svg { width: 30px; height: 30px; }
@@ -190,8 +190,8 @@ h2 { font-size: clamp(28px, 3.6vw, 42px); letter-spacing: -.025em; line-height: 
 .dl ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 15px; }
 .dl .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
 .cmd { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line);
-  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); overflow-x: auto; }
-.cmd code { white-space: nowrap; flex: 1; }
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); min-width: 0; }
+.cmd code { white-space: nowrap; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .cmd button { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 8px; padding: 4px 9px; font: inherit; cursor: pointer; }
 .cmd button:hover { color: var(--text); }
 
@@ -218,7 +218,8 @@ footer a { color: var(--muted); }
   .nav nav a { display: none; }
   .nav nav a.gh, .nav nav a.lang { display: inline-flex; }
   .nav nav a.gh span { display: none; }
-  .grid, .steps, .dl, .stats { grid-template-columns: 1fr; }
+  .grid, .steps, .dl, .stats { grid-template-columns: minmax(0, 1fr); }
+  .dl .card { padding: 22px; }
   section { padding: 64px 0; }
   .btn { width: 100%; justify-content: center; }
   .privacy { padding: 24px; }
