@@ -212,6 +212,7 @@ $core = Join-Path $Src 'voice_drop_core.py'
 if (-not (Test-Path $core)) { $core = Join-Path (Split-Path -Parent $Src) 'core\voice_drop_core.py' }
 Copy-Item $core (Join-Path $App 'voice_drop_core.py') -Force
 Copy-Item (Join-Path (Split-Path -Parent $core) 'voice_drop_settings.py') (Join-Path $App 'voice_drop_settings.py') -Force
+Copy-Item (Join-Path (Split-Path -Parent $core) 'voice_drop_i18n.py') (Join-Path $App 'voice_drop_i18n.py') -Force
 # версия (для проверки обновлений): в установке лежит рядом, в исходниках — в корне проекта
 $ver = Join-Path $Src 'VERSION'
 if (-not (Test-Path $ver)) { $ver = Join-Path (Split-Path -Parent $Src) 'VERSION' }

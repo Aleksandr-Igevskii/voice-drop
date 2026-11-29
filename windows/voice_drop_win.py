@@ -61,6 +61,8 @@ from voice_drop_core import (  # noqa: E402
     update_args_file,
 )
 
+from voice_drop_i18n import LANGS, set_lang, tr  # noqa: E402
+
 log = logging.getLogger("voice-drop")
 
 APP_NAME = "voice-drop"
@@ -440,20 +442,20 @@ class Tray:
             self.images[name] = drop_icon(Image, ImageDraw, color, crossed=name == "error")
         self.update_version: str | None = None
         menu = pystray.Menu(
-            pystray.MenuItem(lambda item: f"Установить обновление {self.update_version}",
+            pystray.MenuItem(lambda item: tr("Установить обновление {v}", v=self.update_version),
                              lambda icon, item: on_install_update(), visible=lambda item: bool(self.update_version)),
-            pystray.MenuItem("Настройки…", lambda icon, item: on_settings()),
-            pystray.MenuItem("Проверить обновления", lambda icon, item: on_check_update()),
-            pystray.MenuItem("Сайт программы", lambda: os.startfile(SITE_URL)),
-            pystray.MenuItem("Открыть лог", lambda: os.startfile(LOG_FILE)),
-            pystray.MenuItem("Выход", lambda icon, item: on_exit()),
+            pystray.MenuItem(tr("Настройки…"), lambda icon, item: on_settings()),
+            pystray.MenuItem(tr("Проверить обновления"), lambda icon, item: on_check_update()),
+            pystray.MenuItem(tr("Сайт программы"), lambda: os.startfile(SITE_URL)),
+            pystray.MenuItem(tr("Открыть лог"), lambda: os.startfile(LOG_FILE)),
+            pystray.MenuItem(tr("Выход"), lambda icon, item: on_exit()),
         )
-        self.icon = pystray.Icon(APP_NAME, self.images["loading"], self.TITLES["loading"], menu)
+        self.icon = pystray.Icon(APP_NAME, self.images["loading"], tr(self.TITLES["loading"]), menu)
 
     def set(self, state: str, title: str | None = None) -> None:
         try:
             self.icon.icon = self.images[state]
-            self.icon.title = title or self.TITLES[state].format(key=self.key_name)
+            self.icon.title = tr(title or self.TITLES[state]).format(key=self.key_name)
         except Exception:
             pass
 
@@ -464,9 +466,10 @@ class Tray:
         except Exception:
             pass
 
-    def notify(self, text: str) -> None:
+    def notify(self, text: str, **kw) -> None:
+        """text — русская строка-ключ перевода, kw — подстановки."""
         try:
-            self.icon.notify(text, "Voice Drop")
+            self.icon.notify(tr(text, **kw), "Voice Drop")
         except Exception:
             pass
 
@@ -568,7 +571,7 @@ class App:
                     self._open_stream()
                 except Exception as e:
                     log.error("Микрофон: %s", e)
-                    self.tray.notify(f"Ошибка микрофона: {e}")
+                    self.tray.notify("Ошибка микрофона: {e}", e=e)
 
     # ---------- окно настроек
     def open_settings(self):
@@ -593,6 +596,7 @@ class App:
         a = self.args
         return [
             mic_field(self._input_devices(), "device" if a.device else None, a.device),
+            choice_field("lang", "Язык интерфейса", "--lang", LANGS, a.lang, "ru", restart=True),
             choice_field("key", "Клавиша записи", "--key", KEY_LABELS, a.key.lower(), "capslock", restart=True,
                          hint="Shift + эта клавиша работает как обычно"),
             choice_field("model", "Модель распознавания", "--model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
@@ -656,16 +660,16 @@ class App:
     def _on_update_found(self, info: dict):
         log.info("Доступна новая версия %s: %s", info["version"], info["page"])
         self.tray.show_update(info["version"])
-        self.tray.notify(f"Доступна версия {info['version']}. Установить: меню капли → «Установить обновление».")
+        self.tray.notify("Доступна версия {v}. Установить: меню капли → «Установить обновление».", v=info["version"])
 
     def check_updates_now(self):
         def run():
             try:
                 if self.updates.check() is None:
-                    self.tray.notify(f"У вас последняя версия ({self.updates.current}).")
+                    self.tray.notify("У вас последняя версия ({v}).", v=self.updates.current)
             except Exception as e:
                 log.warning("Проверка обновлений не удалась: %s", e)
-                self.tray.notify(f"Не удалось проверить обновления: {e}")
+                self.tray.notify("Не удалось проверить обновления: {e}", e=e)
         threading.Thread(target=run, name="update-check", daemon=True).start()
 
     def install_update(self):
@@ -684,7 +688,7 @@ class App:
                 return
             if not confirm_update(info):
                 return  # «Позже»
-            self.tray.notify(f"Скачиваю Voice Drop {info['version']}…")
+            self.tray.notify("Скачиваю Voice Drop {v}…", v=info["version"])
             path = download_verified(info, UPDATES_DIR)
             log.info("Обновление скачано и проверено: %s; запускаю установщик", path)
             prev = self.prev_finisher
@@ -702,7 +706,7 @@ class App:
                 os._exit(0)
         except Exception as e:
             log.exception("Ошибка обновления")
-            self.tray.notify(f"Обновление не удалось: {e}")
+            self.tray.notify("Обновление не удалось: {e}", e=e)
         finally:
             self.update_busy.release()
 
@@ -736,7 +740,7 @@ class App:
             return
         except Exception as e:
             log.error("%s", e)
-            self.tray.notify(f"Ошибка микрофона: {e}")
+            self.tray.notify("Ошибка микрофона: {e}", e=e)
             return
         self.session = Session(self.recognizer, self.sr)
         self.tray.set("rec")
@@ -802,11 +806,11 @@ class App:
         except Exception as e:
             log.exception("Запуск не удался")
             self.tray.set("error")
-            self.tray.notify(f"Ошибка запуска: {e}")
+            self.tray.notify("Ошибка запуска: {e}", e=e)
             return
         self.tray.set("idle")
         self.updates.start()
-        self.tray.notify(f"Готов. Держите {self.args.key.upper()} и говорите.")
+        self.tray.notify("Готов. Держите {key} и говорите.", key=self.args.key.upper())
         log.info("Готов. Держите %s и говорите.", self.args.key.upper())
         while True:
             ev = self.events.get()
@@ -855,6 +859,7 @@ def main() -> None:
     p.add_argument("--method", default="paste", choices=["paste", "type"],
                    help="paste — через буфер обмена (быстро), type — печатать посимвольно")
     p.add_argument("--paste", default="ctrl+v", choices=sorted(Paster.COMBOS), help="комбинация вставки")
+    p.add_argument("--lang", default="ru", choices=[code for code, _ in LANGS], help="язык интерфейса (ru)")
     p.add_argument("--device", default=None, help="микрофон (номер или имя, см. --list-devices)")
     p.add_argument("--list-devices", action="store_true")
     p.add_argument("--keep-mic-open", action="store_true", help="держать микрофон открытым постоянно")
@@ -871,6 +876,7 @@ def main() -> None:
     p.add_argument("--dry-asr", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
+    set_lang(args.lang)
 
     handlers: list[logging.Handler] = [logging.FileHandler(LOG_FILE, encoding="utf-8")]
     if sys.stderr is not None:  # под pythonw.exe консоли нет

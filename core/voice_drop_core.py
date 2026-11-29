@@ -17,6 +17,8 @@ import time
 
 import numpy as np
 
+from voice_drop_i18n import get_lang, tr
+
 log = logging.getLogger("voice-drop")
 
 # ---------------------------------------------------------------- параметры сегментации
@@ -365,23 +367,24 @@ SETTINGS_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voic
 
 def mic_field(items: list[dict], kind: str | None, value: str | None) -> dict:
     """Поле «Микрофон»: значение — «device:<--device>» или «source:<--source>», пустое — системный."""
-    return {"id": "mic", "type": "choice", "label": "Микрофон", "mic": True,
-            "options": [["", DEFAULT_INPUT_LABEL]] + [[f"{d['kind']}:{d['value']}", d["label"]] for d in items],
+    return {"id": "mic", "type": "choice", "label": tr("Микрофон"), "mic": True,
+            "options": [["", tr(DEFAULT_INPUT_LABEL)]] + [[f"{d['kind']}:{d['value']}", d["label"]] for d in items],
             "value": f"{kind}:{value}" if kind and value else ""}
 
 
 def choice_field(fid: str, label: str, opt: str, options, value, default, restart=False, hint=None) -> dict:
-    options = [list(o) for o in options]
+    """Выпадающий список; подписи (label, hint, названия вариантов) переводятся на язык интерфейса."""
+    options = [[o[0], tr(o[1])] for o in options]
     if value not in [o[0] for o in options]:
         options.append([value, str(value)])  # значение задано вручную в файле параметров
-    return {"id": fid, "type": "choice", "label": label, "opt": opt, "default": default,
-            "options": options, "value": value, "restart": restart, "hint": hint}
+    return {"id": fid, "type": "choice", "label": tr(label), "opt": opt, "default": default,
+            "options": options, "value": value, "restart": restart, "hint": tr(hint) if hint else None}
 
 
 def flag_field(fid: str, label: str, flag: str, value: bool, flag_when: bool, restart=False,
                also_remove: tuple[str, ...] = ()) -> dict:
     """Галочка; флаг flag пишется в параметры, когда галочка == flag_when."""
-    return {"id": fid, "type": "bool", "label": label, "flag": flag, "flag_when": flag_when,
+    return {"id": fid, "type": "bool", "label": tr(label), "flag": flag, "flag_when": flag_when,
             "value": value, "restart": restart, "also_remove": list(also_remove)}
 
 
@@ -418,6 +421,7 @@ def run_settings_form(form: dict, python: str | None = None) -> dict | None:
     import json
     import subprocess
 
+    form = {"lang": get_lang(), **form}
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
     r = subprocess.run([python or sys.executable, SETTINGS_SCRIPT], input=json.dumps(form, ensure_ascii=False),
@@ -557,9 +561,10 @@ def confirm_update(info: dict) -> bool:
     """Окно «Что нового в версии X» с кнопками «Установить» / «Позже». Если окно не открылось
     (нет tkinter), считаем, что пользователь согласен: он сам выбрал «Установить обновление»."""
     v = info["version"]
-    form = {"title": f"Обновление Voice Drop до версии {v}", "ok_label": "Установить", "cancel_label": "Позже",
-            "fields": [{"id": "notes", "type": "text", "label": f"Что нового в версии {v}",
-                        "value": notes_to_text(info.get("notes") or "") or "Описание версии не опубликовано.",
+    form = {"title": tr("Обновление Voice Drop до версии {v}", v=v), "ok_label": tr("Установить"),
+            "cancel_label": tr("Позже"),
+            "fields": [{"id": "notes", "type": "text", "label": tr("Что нового в версии {v}", v=v),
+                        "value": notes_to_text(info.get("notes") or "") or tr("Описание версии не опубликовано."),
                         "bold_lines": notes_headings(info.get("notes") or "")}]}
     try:
         return run_settings_form(form) is not None

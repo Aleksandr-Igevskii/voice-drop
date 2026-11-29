@@ -60,12 +60,14 @@ Source: "..\voice_drop_win.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\fetch_model.py";    DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\core\voice_drop_core.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\core\voice_drop_settings.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\core\voice_drop_i18n.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\VERSION";            DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\requirements\windows.lock"; DestDir: "{app}\requirements"; Flags: ignoreversion
 Source: "..\..\requirements\windows.in";   DestDir: "{app}\requirements"; Flags: ignoreversion
 Source: "..\install.ps1";       DestDir: "{app}"; Flags: ignoreversion
 Source: "..\uninstall.ps1";     DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md";         DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.en.md";      DestDir: "{app}"; Flags: ignoreversion
 Source: "voice-drop.ico";       DestDir: "{app}"; Flags: ignoreversion
 
 [Run]

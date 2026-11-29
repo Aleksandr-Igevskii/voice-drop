@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Проверка синтаксиса
         run: |
-          python3 -m py_compile core/voice_drop_core.py core/voice_drop_settings.py linux/voice_drop.py linux/voice_drop_tray.py \
+          python3 -m py_compile core/voice_drop_core.py core/voice_drop_settings.py core/voice_drop_i18n.py linux/voice_drop.py linux/voice_drop_tray.py \
             windows/voice_drop_win.py windows/fetch_model.py tools/make_icons.py
           bash -n build.sh linux/*.sh linux/voice-drop-setup
       - name: Описание версии в CHANGELOG.md

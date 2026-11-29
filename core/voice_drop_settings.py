@@ -6,6 +6,7 @@
 
     {"title": "...", "args_file": "путь к файлу параметров",
      "ok_label": "Сохранить", "cancel_label": "Отмена",   (необязательно)
+     "lang": "ru" | "en",                                  (необязательно: язык подписей окна)
      "site_url": "https://…",                              (необязательно: ссылка «Сайт программы»)
      "fields": [{"id": "notes", "type": "text", "label": "Что нового", "value": "многострочный текст"},
                 {"id": "mic", "type": "choice", "label": "Микрофон",
@@ -22,6 +23,9 @@ import json
 import os
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from voice_drop_i18n import set_lang, tr  # noqa: E402
 
 
 def normalize(form: dict) -> dict:
@@ -40,7 +44,7 @@ def normalize(form: dict) -> dict:
             if f.get("value") not in [o[0] for o in opts]:
                 v = f.get("value")
                 if v:
-                    opts.append([v, f"{v.split(':', 1)[-1]} (не найден)"])
+                    opts.append([v, tr("{v} (не найден)", v=v.split(":", 1)[-1])])
                 else:
                     f["value"] = opts[0][0]
             f["options"] = opts
@@ -51,9 +55,10 @@ def normalize(form: dict) -> dict:
         else:
             continue
         fields.append(f)
-    return {"title": form.get("title") or "Voice Drop — настройки", "args_file": form.get("args_file"),
+    return {"title": form.get("title") or tr("Voice Drop — настройки"), "args_file": form.get("args_file"),
             "site_url": form.get("site_url"),
-            "ok_label": form.get("ok_label") or "Сохранить", "cancel_label": form.get("cancel_label") or "Отмена",
+            "ok_label": form.get("ok_label") or tr("Сохранить"),
+            "cancel_label": form.get("cancel_label") or tr("Отмена"),
             "fields": fields}
 
 
@@ -165,7 +170,7 @@ def run(form: dict) -> dict | None:
             row += 1
 
     if any_restart:
-        ttk.Label(frame, text="* программа перезапустится, чтобы применить", foreground="#666").grid(
+        ttk.Label(frame, text=tr("* программа перезапустится, чтобы применить"), foreground="#666").grid(
             row=row, column=0, columnspan=2, sticky="w", pady=(10, 0))
         row += 1
 
@@ -182,10 +187,10 @@ def run(form: dict) -> dict | None:
     buttons.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(14, 0))
     buttons.columnconfigure(1, weight=1)
     if form.get("args_file"):
-        ttk.Button(buttons, text="Файл параметров…",
+        ttk.Button(buttons, text=tr("Файл параметров…"),
                    command=lambda: open_file(form["args_file"])).grid(row=0, column=0, sticky="w")
     if form.get("site_url"):
-        link = ttk.Label(buttons, text="Сайт программы", foreground="#1a63c9", cursor="hand2",
+        link = ttk.Label(buttons, text=tr("Сайт программы"), foreground="#1a63c9", cursor="hand2",
                          font=("TkDefaultFont", 10, "underline"))
         link.grid(row=0, column=1, sticky="w", padx=(12 if form.get("args_file") else 0, 12))
         link.bind("<Button-1>", lambda _e: open_url(form["site_url"]))
@@ -209,6 +214,7 @@ def run(form: dict) -> dict | None:
 
 def main() -> int:
     form = json.loads(sys.stdin.read() or "{}")
+    set_lang(form.get("lang"))
     values = run(form)
     if values is None:
         return 1

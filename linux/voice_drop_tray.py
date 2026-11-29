@@ -58,7 +58,22 @@ def open_path(path: str) -> None:
     subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-# Трей работает на системном python3 и не импортирует общий модуль: ссылка совпадает с SITE_URL в voice_drop_core.
+# переводы (voice_drop_i18n.py без зависимостей): в пакете лежит рядом, в исходниках — в ../core
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _d in (os.path.join(os.path.dirname(_HERE), "core"), _HERE):
+    if os.path.isfile(os.path.join(_d, "voice_drop_i18n.py")) and _d not in sys.path:
+        sys.path.insert(0, _d)
+try:
+    from voice_drop_i18n import set_lang, tr
+except ImportError:  # значок важнее перевода
+    def set_lang(lang):
+        pass
+
+    def tr(text, **kw):
+        return text.format(**kw) if kw else text
+
+# Трей работает на системном python3 и не импортирует общий модуль (там numpy):
+# ссылка совпадает с SITE_URL в voice_drop_core.
 SITE_URL = "https://aleksandr-igevskii.github.io/voice-drop/"
 
 
@@ -90,12 +105,13 @@ def main() -> None:
     ind.set_status(AI.IndicatorStatus.ACTIVE)
 
     menu = Gtk.Menu()
-    status_item = Gtk.MenuItem(label="Voice Drop: загрузка модели…")
+    set_lang(os.environ.get("VOICE_DROP_LANG"))
+    status_item = Gtk.MenuItem(label=tr("Voice Drop: загрузка модели…"))
     status_item.set_sensitive(False)
     menu.append(status_item)
     menu.append(Gtk.SeparatorMenuItem())
     log_path = os.environ.get("VOICE_DROP_LOG", os.path.expanduser("~/.local/state/voice-drop.log"))
-    update_item = Gtk.MenuItem(label="Установить обновление")
+    update_item = Gtk.MenuItem(label=tr("Установить обновление"))
     update_item.connect("activate", lambda *_: out("install-update"))
     menu.append(update_item)
     for label, cb in (("Настройки…", lambda *_: out("settings")),
@@ -103,7 +119,7 @@ def main() -> None:
                       ("Сайт программы", lambda *_: open_url(SITE_URL)),
                       ("Открыть лог", lambda *_: open_path(log_path)),
                       ("Выход", lambda *_: out("quit"))):
-        item = Gtk.MenuItem(label=label)
+        item = Gtk.MenuItem(label=tr(label))
         item.connect("activate", cb)
         menu.append(item)
     menu.show_all()
@@ -121,7 +137,7 @@ def main() -> None:
             status_item.set_label(arg)
         elif cmd == "update":
             if arg:
-                update_item.set_label(f"Установить обновление {arg}")
+                update_item.set_label(tr("Установить обновление {v}", v=arg))
                 update_item.show()
             else:
                 update_item.hide()

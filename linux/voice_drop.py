@@ -63,6 +63,7 @@ from voice_drop_core import (  # noqa: E402
     update_args_file,
 )
 from voice_drop_core import load_sounddevice as core_load_sounddevice  # noqa: E402
+from voice_drop_i18n import LANGS, get_lang, set_lang, tr  # noqa: E402
 from voice_drop_core import run_with_timeout as core_run_with_timeout  # noqa: E402
 
 log = logging.getLogger("voice-drop")
@@ -294,10 +295,11 @@ def d_ecodes():
     return ecodes
 
 
-def notify(msg: str) -> None:
+def notify(msg: str, **kw) -> None:
+    """Уведомление на языке интерфейса: msg — русская строка-ключ перевода, kw — подстановки."""
     if shutil.which("notify-send"):
         subprocess.Popen(["notify-send", "-a", "Voice Drop", "-i", "voice-drop",
-                          "Voice Drop", msg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                          "Voice Drop", tr(msg, **kw)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ======================================================================== значок в трее
@@ -329,7 +331,7 @@ class Tray:
         if not os.path.exists(helper):
             log.warning("Значок в трее отключён: не найден %s", helper)
             return
-        env = dict(os.environ, VOICE_DROP_LOG=LOG_FILE)
+        env = dict(os.environ, VOICE_DROP_LOG=LOG_FILE, VOICE_DROP_LANG=get_lang())
         try:
             self.proc = subprocess.Popen([py, helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          text=True, bufsize=1, env=env)
@@ -378,7 +380,7 @@ class Tray:
 
     def set(self, state: str, title: str | None = None) -> None:
         self._send(f"state {state}")
-        self._send("title " + (title or self.TITLES.get(state, "Voice Drop").format(key=self.key_name)))
+        self._send("title " + tr(title or self.TITLES.get(state, "Voice Drop")).format(key=self.key_name))
 
     def close(self) -> None:
         p = self.proc
@@ -483,7 +485,7 @@ class App:
                     self._open_stream()
                 except Exception as e:
                     log.error("Микрофон: %s", e)
-                    notify(f"Ошибка микрофона: {e}")
+                    notify("Ошибка микрофона: {e}", e=e)
 
     # ---------- нажатие / отпускание
     def on_press(self) -> None:
@@ -499,7 +501,7 @@ class App:
             return
         except Exception as e:
             log.error("%s", e)
-            notify(f"Ошибка микрофона: {e}")
+            notify("Ошибка микрофона: {e}", e=e)
             return
         self.session = Session(self.recognizer, self.sr)
         self.feedback.start()
@@ -559,6 +561,7 @@ class App:
         kind, value = ("source", a.source) if a.source else (("device", a.device) if a.device else (None, None))
         return [
             mic_field(items, kind, value),
+            choice_field("lang", "Язык интерфейса", "--lang", LANGS, a.lang, "ru", restart=True),
             choice_field("key", "Клавиша записи", "--key", KEYS, a.key, "KEY_CAPSLOCK", restart=True),
             choice_field("model", "Модель распознавания", "--model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
                          restart=True, hint=MODEL_HINT),
@@ -626,16 +629,16 @@ class App:
     def _on_update_found(self, info: dict) -> None:
         log.info("Доступна новая версия %s: %s", info["version"], info["page"])
         self.tray.show_update(info["version"])
-        notify(f"Доступна версия {info['version']}. Установить: меню капли в трее → «Установить обновление».")
+        notify("Доступна версия {v}. Установить: меню капли в трее → «Установить обновление».", v=info["version"])
 
     def check_updates_now(self) -> None:
         def run():
             try:
                 if self.updates.check() is None:
-                    notify(f"У вас последняя версия ({self.updates.current}).")
+                    notify("У вас последняя версия ({v}).", v=self.updates.current)
             except Exception as e:
                 log.warning("Проверка обновлений не удалась: %s", e)
-                notify(f"Не удалось проверить обновления: {e}")
+                notify("Не удалось проверить обновления: {e}", e=e)
         threading.Thread(target=run, name="update-check", daemon=True).start()
 
     def install_update(self) -> None:
@@ -654,7 +657,7 @@ class App:
                 return
             if not confirm_update(info):
                 return  # «Позже»
-            notify(f"Скачиваю Voice Drop {info['version']}…")
+            notify("Скачиваю Voice Drop {v}…", v=info["version"])
             path = download_verified(info, CACHE_DIR)
             log.info("Обновление скачано и проверено: %s", path)
             notify("Устанавливаю обновление: система попросит пароль.")
@@ -668,7 +671,7 @@ class App:
             self.restart(via_launcher=True)
         except Exception as e:
             log.exception("Ошибка обновления")
-            notify(f"Обновление не удалось: {e}")
+            notify("Обновление не удалось: {e}", e=e)
         finally:
             self.update_busy.release()
 
@@ -735,7 +738,7 @@ class App:
             self._open_stream()
         self.tray.set("idle")
         self.updates.start()
-        notify(f"Готов. Держите {self.args.key.replace('KEY_', '')} и говорите.")
+        notify("Готов. Держите {key} и говорите.", key=self.args.key.replace("KEY_", ""))
         log.info("Готов. Держите %s и говорите.", self.args.key)
         last_scan = time.time()
         down = False
@@ -787,6 +790,7 @@ def main() -> None:
     p.add_argument("--no-beep", action="store_false", dest="beep", help=argparse.SUPPRESS)  # прежний параметр
     p.add_argument("--no-led", action="store_true", help="не зажигать индикатор CapsLock во время записи")
     p.add_argument("--no-tray", action="store_true", help="без значка в трее")
+    p.add_argument("--lang", default="ru", choices=[code for code, _ in LANGS], help="язык интерфейса (ru)")
     p.add_argument("--no-update-check", dest="update_check", action="store_false",
                    help=f"не проверять обновления ({RELEASES_PAGE})")
     p.add_argument("--audio-timeout", type=float, default=15.0,
@@ -797,6 +801,7 @@ def main() -> None:
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(read_args_file(ARGS_FILE) + sys.argv[1:])
 
+    set_lang(args.lang)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
 

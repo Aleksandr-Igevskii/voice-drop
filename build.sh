@@ -28,7 +28,7 @@ build_deb() {
            "$P/usr/lib/modules-load.d" "$P/etc/xdg/autostart" "$P/usr/share/applications" \
            "$P/usr/share/doc/voice-drop"
   install -m 0755 "$LIN"/{voice_drop.py,voice_drop_tray.py,voice-drop-setup} "$P$L/"
-  install -m 0644 "$ROOT/core/voice_drop_core.py" "$P$L/"
+  install -m 0644 "$ROOT/core/voice_drop_core.py" "$ROOT/core/voice_drop_i18n.py" "$P$L/"
   install -m 0755 "$ROOT/core/voice_drop_settings.py" "$P$L/"
   install -D -m 0644 -t "$P$L/requirements" "$ROOT"/requirements/linux.{in,lock}
   install -m 0644 "$ROOT/VERSION" "$P$L/VERSION"
@@ -41,7 +41,7 @@ build_deb() {
   install -m 0644 "$LIN/data/voice-drop.desktop" "$P/etc/xdg/autostart/voice-drop.desktop"
   install -m 0644 "$LIN/data/voice-drop.desktop" "$P/usr/share/applications/voice-drop.desktop"
   install -D -m 0644 "$LIN/data/voice-drop.svg" "$P/usr/share/icons/hicolor/scalable/apps/voice-drop.svg"
-  install -m 0644 "$LIN/README.md" "$P/usr/share/doc/voice-drop/README.md"
+  install -m 0644 "$LIN/README.md" "$LIN/README.en.md" "$P/usr/share/doc/voice-drop/"
   install -m 0644 "$ROOT/CHANGELOG.md" "$P/usr/share/doc/voice-drop/CHANGELOG.md"
   install -m 0644 "$LIN/packaging/deb/copyright" "$P/usr/share/doc/voice-drop/copyright"
   install -m 0755 "$LIN/packaging/deb"/{postinst,postrm} "$P/DEBIAN/"
@@ -75,7 +75,9 @@ build_site() {
   local repo="${REPO_URL:-https://github.com/Aleksandr-Igevskii/voice-drop}"
   local url="${DOWNLOAD_URL:-$repo/releases/download/v$VERSION}"
   rm -rf "$S"; mkdir -p "$S"
-  sed -e "s|@VERSION@|$VERSION|g" -e "s|@DOWNLOADS@|$url|g" -e "s|@REPO@|$repo|g" "$ROOT/web/index.html" > "$S/index.html"
+  local site="${SITE_URL:-https://aleksandr-igevskii.github.io/voice-drop/}"
+  # русская страница и английская en/ из одного шаблона (переводы — web/en.json)
+  python3 "$ROOT/tools/build_site.py" "$S" --version "$VERSION" --downloads "$url" --repo "$repo" --site "$site"
   install -m 0644 "$ROOT/web/favicon.png" "$ROOT/docs/logo.svg" "$ROOT/docs/logo.png" "$S/"
   touch "$S/.nojekyll"
   echo "  $S (ссылки на скачивание: $url)"

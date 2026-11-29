@@ -211,11 +211,11 @@ def test_pulse_sources_unavailable(vd, monkeypatch):
 # ---------------------------------------------------------------- Linux: применение настроек
 def _linux_app(vd, tmp_path, monkeypatch, **args):
     monkeypatch.setattr(vd, "ARGS_FILE", str(tmp_path / "args"))
-    monkeypatch.setattr(vd, "notify", lambda msg: None)
+    monkeypatch.setattr(vd, "notify", lambda msg, **kw: None)
     app = vd.App.__new__(vd.App)
     defaults = dict(device=None, source=None, key="KEY_CAPSLOCK", model="gigaam-v3-e2e-rnnt", paste="shift+insert",
                     beep=False, no_led=False, trailing_space=True, no_restore_clipboard=False, keep_mic_open=False,
-                    update_check=True)
+                    update_check=True, lang="ru")
     app.args = types.SimpleNamespace(**{**defaults, **args})
     app.sd = FakeSD([], [], -1)
     app.feedback = vd.Feedback(beep=app.args.beep, led=not app.args.no_led)
@@ -279,7 +279,7 @@ def test_settings_script_importable_without_display():
 def _update_app(vd, tmp_path, monkeypatch, sha="ab"):
     app = _linux_app(vd, tmp_path, monkeypatch)
     msgs = []
-    monkeypatch.setattr(vd, "notify", msgs.append)
+    monkeypatch.setattr(vd, "notify", lambda msg, **kw: msgs.append(msg.format(**kw) if kw else msg))
     monkeypatch.setattr(vd, "CACHE_DIR", str(tmp_path / "cache"))
     app.updates = types.SimpleNamespace(found={"version": "1.3.0", "sha256": sha, "page": "https://page",
                                                "url": "https://x/voice-drop_1.3.0_all.deb",
@@ -330,7 +330,7 @@ def test_linux_update_without_digest_opens_page(vd, tmp_path, monkeypatch):
 
 
 def test_linux_tray_protocol_dispatch(vd, monkeypatch):
-    monkeypatch.setattr(vd, "notify", lambda m: None)
+    monkeypatch.setattr(vd, "notify", lambda m, **kw: None)
     tray = vd.Tray(enabled=False, key_name="CAPSLOCK", on_quit=lambda: None)
     got = []
     tray.on_settings = lambda: got.append("settings")
