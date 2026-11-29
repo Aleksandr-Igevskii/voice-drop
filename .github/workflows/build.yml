@@ -14,8 +14,48 @@ jobs:
       - uses: actions/checkout@v4
       - name: Проверка синтаксиса
         run: |
-          python3 -m py_compile linux/voice_drop.py linux/voice_drop_tray.py windows/voice_drop_win.py
+          python3 -m py_compile core/voice_drop_core.py core/voice_drop_settings.py linux/voice_drop.py linux/voice_drop_tray.py \
+            windows/voice_drop_win.py windows/fetch_model.py tools/make_icons.py
           bash -n build.sh linux/*.sh linux/voice-drop-setup
+      - name: Описание версии в CHANGELOG.md
+        # для тега релиза раздел должен быть выпущен (с датой), иначе достаточно, что он есть
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            python3 tools/release_notes.py "$(cat VERSION)" > /dev/null
+          else
+            python3 tools/release_notes.py "$(cat VERSION)" --allow-unreleased > /dev/null
+          fi
+      - name: shellcheck
+        run: shellcheck build.sh linux/voice-drop.sh linux/voice-drop-setup linux/packaging/deb/postinst linux/packaging/deb/postrm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ruff и pytest
+        run: |
+          python -m pip install --disable-pip-version-check -q ruff pytest numpy
+          ruff check .
+          pytest -q
+      - name: Lock-файл ставится по хешам (linux)
+        run: |
+          python -m venv /tmp/lockcheck
+          /tmp/lockcheck/bin/python -m pip install --disable-pip-version-check -q --require-hashes -r requirements/linux.lock
+      - name: Проверка на WAV без модели (--test-file --dry-asr)
+        run: |
+          python - <<'EOF'
+          import wave, numpy as np
+          sr = 16000; rng = np.random.default_rng(0); parts = []
+          for dur in (3.0, 4.0, 2.0):
+              t = np.arange(int(sr * dur)) / sr
+              speech = 0.3 * np.maximum(0, np.sin(2 * np.pi * 3 * t)) * np.sin(2 * np.pi * 220 * t)
+              parts += [speech + 0.002 * rng.standard_normal(len(t)),
+                        0.002 * rng.standard_normal(int(sr * 0.8))]
+          x = np.concatenate(parts)
+          with wave.open("/tmp/t.wav", "wb") as w:
+              w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+              w.writeframes((x * 32767).astype(np.int16).tobytes())
+          EOF
+          python linux/voice_drop.py --test-file /tmp/t.wav --dry-asr --speed 8 | tee /tmp/out.txt
+          grep -q 'с\]' /tmp/out.txt
       - name: Сборка deb
         run: ./build.sh deb
       - uses: actions/upload-artifact@v4
@@ -37,12 +77,24 @@ jobs:
             foreach ($e in $errs) { Write-Host "$($f.Name):$($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }
           }
           if ($bad) { exit 1 }
+      - name: PSScriptAnalyzer
+        shell: powershell
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+          $r = Invoke-ScriptAnalyzer -Path windows -Recurse -Severity Error
+          $r | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($r) { exit 1 }
+      - name: Lock-файл скачивается по хешам (windows)
+        shell: pwsh
+        run: |
+          python -m pip download --disable-pip-version-check -q --require-hashes -r requirements/windows.lock -d "$env:RUNNER_TEMP\wheels"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Сборка установщика
         shell: pwsh
         run: |
-          $v = (Get-Content linux/VERSION -Raw).Trim()
+          $v = (Get-Content VERSION -Raw).Trim()
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=$v" windows\installer\voice-drop.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
@@ -58,13 +110,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Тег совпадает с linux/VERSION
+      - name: Тег совпадает с VERSION
         run: |
-          v="$(cat linux/VERSION)"
+          v="$(cat VERSION)"
           if [ "${GITHUB_REF_NAME}" != "v$v" ]; then
-            echo "::error::Тег ${GITHUB_REF_NAME}, а в linux/VERSION $v: ссылки на лендинге не совпадут с файлами релиза"
+            echo "::error::Тег ${GITHUB_REF_NAME}, а в VERSION $v: ссылки на лендинге не совпадут с файлами релиза"
             exit 1
           fi
+      - name: Описание релиза из CHANGELOG.md
+        # раздел версии должен быть, и без пометки «не выпущена»; его же программа показывает перед обновлением
+        run: python3 tools/release_notes.py "$(cat VERSION)" > release-notes.md
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -72,13 +127,13 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           name: Voice Drop ${{ github.ref_name }}
+          body_path: release-notes.md
           files: |
             dist/VoiceDrop-Setup-*.exe
             dist/voice-drop_*_all.deb
           fail_on_unmatched_files: true
-          generate_release_notes: true
 
-  # Лендинг на GitHub Pages. Кнопки «Скачать» ведут на файлы релиза v<linux/VERSION>,
+  # Лендинг на GitHub Pages. Кнопки «Скачать» ведут на файлы релиза v<VERSION>,
   # поэтому после смены версии нужно запушить тег v<версия>, иначе ссылки будут 404.
   # Один раз в настройках репозитория: Settings → Pages → Source: GitHub Actions.
   pages:
@@ -97,7 +152,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Сборка лендинга
         run: |
-          v="$(cat linux/VERSION)"
+          v="$(cat VERSION)"
           DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v$v" ./build.sh site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

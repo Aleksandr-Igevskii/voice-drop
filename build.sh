@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIN="$ROOT/linux"
 WIN="$ROOT/windows"
 DIST="$ROOT/dist"
-VERSION="$(cat "$LIN/VERSION")"
+VERSION="$(cat "$ROOT/VERSION")"
 MAINTAINER="${MAINTAINER:-Voice Drop <voice-drop@localhost>}"
 WHAT="${1:-all}"
 mkdir -p "$DIST"
@@ -28,7 +28,10 @@ build_deb() {
            "$P/usr/lib/modules-load.d" "$P/etc/xdg/autostart" "$P/usr/share/applications" \
            "$P/usr/share/doc/voice-drop"
   install -m 0755 "$LIN"/{voice_drop.py,voice_drop_tray.py,voice-drop-setup} "$P$L/"
-  install -m 0644 "$LIN/VERSION" "$P$L/VERSION"
+  install -m 0644 "$ROOT/core/voice_drop_core.py" "$P$L/"
+  install -m 0755 "$ROOT/core/voice_drop_settings.py" "$P$L/"
+  install -D -m 0644 -t "$P$L/requirements" "$ROOT"/requirements/linux.{in,lock}
+  install -m 0644 "$ROOT/VERSION" "$P$L/VERSION"
   install -m 0644 "$LIN"/data/wireplumber/* "$P$L/wireplumber/"
   sed "s|@LIBDIR@|$L|" "$LIN/voice-drop.sh" > "$P/usr/bin/voice-drop"
   chmod 0755 "$P/usr/bin/voice-drop"
@@ -39,6 +42,7 @@ build_deb() {
   install -m 0644 "$LIN/data/voice-drop.desktop" "$P/usr/share/applications/voice-drop.desktop"
   install -D -m 0644 "$LIN/data/voice-drop.svg" "$P/usr/share/icons/hicolor/scalable/apps/voice-drop.svg"
   install -m 0644 "$LIN/README.md" "$P/usr/share/doc/voice-drop/README.md"
+  install -m 0644 "$ROOT/CHANGELOG.md" "$P/usr/share/doc/voice-drop/CHANGELOG.md"
   install -m 0644 "$LIN/packaging/deb/copyright" "$P/usr/share/doc/voice-drop/copyright"
   install -m 0755 "$LIN/packaging/deb"/{postinst,postrm} "$P/DEBIAN/"
   echo /etc/xdg/autostart/voice-drop.desktop > "$P/DEBIAN/conffiles"
@@ -52,7 +56,7 @@ build_deb() {
 }
 
 build_exe() {
-  local iss="$WIN/installer/voice-drop.iss" iscc=""
+  local iss="$WIN/installer/voice-drop.iss"
   local wine_iscc="${WINEPREFIX:-$HOME/.wine}/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe"
   if command -v iscc >/dev/null; then
     iscc -Q "/DAppVersion=$VERSION" "$iss"
@@ -60,7 +64,7 @@ build_exe() {
     WINEDEBUG=-all wine "$wine_iscc" -Q "/DAppVersion=$VERSION" "$(winepath -w "$iss")"
   else
     echo "  [пропущено] exe: нет Inno Setup (iscc или Wine + Inno Setup 6)."
-    echo "             На Windows: iscc /DAppVersion=$VERSION windows\\installer\\voice-drop.iss"
+    printf '%s\n' "             На Windows: iscc /DAppVersion=$VERSION windows\\installer\\voice-drop.iss"
     [[ "$WHAT" == exe ]] && return 1 || return 0
   fi
   echo "  $DIST/VoiceDrop-Setup-$VERSION.exe"

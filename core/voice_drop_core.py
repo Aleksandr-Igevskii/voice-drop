@@ -1,0 +1,642 @@
+"""
+Общая часть Voice Drop для Linux и Windows: нарезка записи на фразы по паузам,
+распознавание моделью GigaAM-v3 (onnx-asr), сессия диктовки, файл параметров
+и режим проверки на WAV-файле.
+
+Лежит рядом с voice_drop.py / voice_drop_win.py (в пакете и в установке),
+в исходниках — в каталоге core/.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import shlex
+import sys
+import threading
+import time
+
+import numpy as np
+
+log = logging.getLogger("voice-drop")
+
+# ---------------------------------------------------------------- параметры сегментации
+FRAME_S = 0.03          # длина кадра для оценки громкости
+MIN_SEG_S = 2.5         # не резать фразы короче этого
+MAX_SEG_S = 20.0        # принудительный разрез (GigaAM лучше всего работает на отрезках до ~25 с)
+SIL_MIN_S = 0.45        # пауза, по которой режем
+SIL_MARGIN_DB = 8.0     # «тишина» = не громче уровня шума + столько дБ
+SPEECH_MARGIN_DB = 10.0 # отрезок без кадров громче шум+столько дБ считаем пустым
+MIN_PRESS_S = 0.25      # случайное короткое нажатие игнорируем
+
+
+# ======================================================================== аудио-утилиты
+def frame_db(x: np.ndarray, sr: int) -> np.ndarray:
+    n = max(1, int(sr * FRAME_S))
+    m = len(x) // n
+    if m == 0:
+        return np.zeros(0, dtype=np.float32)
+    f = x[: m * n].reshape(m, n)
+    rms = np.sqrt(np.mean(f * f, axis=1) + 1e-12)
+    return 20.0 * np.log10(rms)
+
+
+def noise_floor(db: np.ndarray) -> float:
+    if len(db) == 0:
+        return -60.0
+    return float(max(np.percentile(db, 10), -75.0))
+
+
+def find_cut(pending: np.ndarray, sr: int, floor_db: float) -> int | None:
+    """Возвращает индекс сэмпла, по которому стоит отрезать готовую фразу, или None.
+
+    Отрезок всегда не длиннее MAX_SEG_S, даже если накопилось больше (ASR не успевал
+    или это хвост после отпускания клавиши): остальное режется следующими вызовами.
+    """
+    n = max(1, int(sr * FRAME_S))
+    db = frame_db(pending, sr)
+    fn = len(db)
+    min_f = int(MIN_SEG_S / FRAME_S)
+    max_f = int(MAX_SEG_S / FRAME_S)
+    if fn <= min_f:
+        return None
+    silent = db < floor_db + SIL_MARGIN_DB
+    need = int(SIL_MIN_S / FRAME_S)
+
+    best = None
+    k = min_f
+    while k < fn:
+        if silent[k]:
+            start = k
+            while k < fn and silent[k]:
+                k += 1
+            mid = (start + k) // 2  # середина паузы; берём самую позднюю подходящую
+            if k - start >= need and mid <= max_f:
+                best = mid
+        else:
+            k += 1
+        if k > max_f + need:
+            break  # дальше паузы уже не подойдут по длине отрезка
+    if best is not None:
+        return best * n
+
+    if fn >= max_f:
+        lo = max(min_f, max_f - int(5.0 / FRAME_S))  # самый тихий кадр в последних 5 с допустимого окна
+        return int(lo + int(np.argmin(db[lo:max_f]))) * n
+    return None
+
+
+def has_speech(seg: np.ndarray, sr: int, floor_db: float) -> bool:
+    db = frame_db(seg, sr)
+    if len(db) == 0:
+        return False
+    loud = db > max(floor_db + SPEECH_MARGIN_DB, -55.0)
+    return int(loud.sum()) * FRAME_S >= 0.15
+
+
+# ======================================================================== распознавание
+class Recognizer:
+    def __init__(self, model_name: str, quantization: str | None, dry: bool = False):
+        self.lock = threading.Lock()
+        self.dry = dry
+        if dry:
+            self.model = None
+            return
+        import onnx_asr
+
+        log.info("Загружаю модель %s (первый запуск скачивает её с Hugging Face)…", model_name)
+        t = time.time()
+        self.model = onnx_asr.load_model(model_name, quantization=quantization)
+        self.model.recognize(np.zeros(16000, dtype=np.float32), sample_rate=16000)  # прогрев
+        log.info("Модель готова за %.1f с", time.time() - t)
+
+    def __call__(self, audio: np.ndarray, sr: int) -> str:
+        if self.dry:
+            return f"[{len(audio) / sr:.1f}с]"
+        with self.lock:
+            t = time.time()
+            text = self.model.recognize(audio.astype(np.float32), sample_rate=sr)
+            log.debug("ASR %.1f с аудио за %.2f с: %r", len(audio) / sr, time.time() - t, text)
+        return (text or "").strip()
+
+
+# ======================================================================== сессия диктовки
+class Session:
+    """Одно нажатие клавиши: накопление звука, нарезка на фразы и распознавание на лету."""
+
+    def __init__(self, recognize: Recognizer, sr: int):
+        self.recognize = recognize
+        self.sr = sr
+        self.chunks: list[np.ndarray] = []
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.texts: list[str] = []
+        self.cut = 0
+        self.started = time.time()
+        self.worker = threading.Thread(target=self._run, daemon=True)
+        self.worker.start()
+
+    def feed(self, chunk: np.ndarray) -> None:
+        with self.lock:
+            self.chunks.append(chunk)
+
+    def _audio(self) -> np.ndarray:
+        with self.lock:
+            if len(self.chunks) > 1:
+                self.chunks = [np.concatenate(self.chunks)]
+            return self.chunks[0] if self.chunks else np.zeros(0, dtype=np.float32)
+
+    def _process(self, seg: np.ndarray, floor: float) -> None:
+        if has_speech(seg, self.sr, floor):
+            text = self.recognize(seg, self.sr)
+            if text:
+                self.texts.append(text)
+                log.info("  … %s", text)
+
+    def _run(self) -> None:
+        while not self.stopped.wait(0.3):
+            audio = self._audio()
+            floor = noise_floor(frame_db(audio, self.sr))
+            cp = find_cut(audio[self.cut:], self.sr, floor)
+            if cp:
+                seg = audio[self.cut: self.cut + cp]
+                self.cut += cp
+                self._process(seg, floor)
+        audio = self._audio()
+        floor = noise_floor(frame_db(audio, self.sr))
+        rest = audio[self.cut:]
+        # хвост тоже может оказаться длинным (если ASR не успевал) — режем по паузам
+        while len(rest) > MAX_SEG_S * self.sr:
+            cp = find_cut(rest, self.sr, floor) or int(MAX_SEG_S * self.sr)
+            self._process(rest[:cp], floor)
+            rest = rest[cp:]
+        self._process(rest, floor)
+
+    def finish(self) -> str:
+        self.stopped.set()
+        self.worker.join()
+        return " ".join(self.texts).strip()
+
+
+# ======================================================================== зависания звука
+class AudioHang(RuntimeError):
+    """Звуковая подсистема не ответила за отведённое время."""
+
+
+def run_with_timeout(fn, timeout: float, what: str,
+                     help_text: str = "Звук не отвечает: {what} не завершилось за {timeout:.0f} с."):
+    """Выполняет fn() в отдельном потоке. Если зависло, бросает AudioHang с текстом help_text
+    (в нём можно использовать {what} и {timeout}); зависший поток остаётся висеть (daemon)."""
+    box: dict = {}
+
+    def target():
+        try:
+            box["value"] = fn()
+        except BaseException as e:  # noqa: BLE001
+            box["error"] = e
+
+    th = threading.Thread(target=target, name=f"timeout:{what}", daemon=True)
+    th.start()
+    th.join(timeout)
+    if th.is_alive():
+        raise AudioHang(help_text.format(what=what, timeout=timeout))
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def load_sounddevice(timeout: float, help_text: str | None = None):
+    """import sounddevice (инициализация PortAudio) с защитой от зависания звука."""
+    def imp():
+        import sounddevice
+
+        return sounddevice
+
+    kw = {"help_text": help_text} if help_text else {}
+    return run_with_timeout(imp, timeout, "import sounddevice (инициализация PortAudio)", **kw)
+
+
+# ======================================================================== файл параметров
+def _split_line(line: str, posix: bool) -> list[str]:
+    """Разбивает строку файла параметров на слова (без комментария). Бросает ValueError на незакрытой кавычке."""
+    if posix:
+        return shlex.split(line, comments=True)
+    out: list[str] = []
+    for t in shlex.split(line, posix=False):
+        if t.startswith("#"):
+            break  # комментарий до конца строки
+        if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'":
+            t = t[1:-1]
+        out.append(t)
+    return out
+
+
+def _quote(t: str, posix: bool) -> str:
+    if posix:
+        return shlex.quote(t)
+    return f'"{t}"' if (not t or any(c.isspace() for c in t) or "#" in t) else t
+
+
+def read_args_file(path: str, posix: bool = True) -> list[str]:
+    """Параметры из файла настроек: по одному или несколько на строке, #-комментарии.
+
+    posix=True (Linux): кавычки и экранирование как в shell.
+    posix=False (Windows): обратные слэши путей не трогаем, а кавычки вокруг значения
+    снимаем: --device "USB Mic" → USB Mic.
+    """
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = f.readlines()
+    except OSError:
+        return []
+    out: list[str] = []
+    for i, line in enumerate(lines, 1):
+        try:
+            out += _split_line(line, posix)
+        except ValueError as e:
+            print(f"{path}:{i}: строка пропущена ({e})", file=sys.stderr)
+    return out
+
+
+def update_args_file(path: str, valued: tuple[str, ...] = (), flags: tuple[str, ...] = (),
+                     add: list[list[str]] | None = None, posix: bool = True) -> None:
+    """Убирает из файла параметров опции valued (вместе со значением) и флаги flags, затем дописывает add
+    (список строк вида ["--device", "USB Mic"] или ["--beep"]).
+
+    Комментарии и остальные строки сохраняются как были; строка, где была убранная опция,
+    пересобирается из оставшихся слов. Запись атомарная (через временный файл).
+    """
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+
+    def name(t: str) -> str:
+        return t.split("=", 1)[0]
+
+    out: list[str] = []
+    for line in lines:
+        try:
+            toks = _split_line(line, posix)
+        except ValueError:
+            out.append(line)
+            continue
+        if not any(name(t) in valued or t in flags for t in toks):
+            out.append(line)
+            continue
+        keep: list[str] = []
+        skip_value = False
+        for t in toks:
+            if skip_value:
+                skip_value = False
+                continue
+            if name(t) in valued:
+                skip_value = "=" not in t
+                continue
+            if t in flags:
+                continue
+            keep.append(t)
+        if keep:
+            out.append(" ".join(_quote(t, posix) for t in keep))
+    for opt in add or []:
+        out.append(" ".join([opt[0]] + [_quote(v, posix) for v in opt[1:]]))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    os.replace(tmp, path)
+
+
+# ======================================================================== выбор микрофона
+DEFAULT_INPUT_LABEL = "Системный по умолчанию"
+
+
+def device_arg(dev):
+    """Значение --device для sounddevice: номер устройства — число, иначе строка (подстрока имени)."""
+    if isinstance(dev, str) and dev.strip().isdigit():
+        return int(dev)
+    return dev
+
+
+def portaudio_inputs(sd) -> list[dict]:
+    """Микрофоны PortAudio хост-API по умолчанию: [{"kind": "device", "value": "Имя, Host API", "label": "Имя"}].
+
+    Берём один хост-API (тот, где системный микрофон по умолчанию), иначе в Windows каждое устройство
+    повторилось бы в MME, DirectSound, WASAPI и WDM-KS. Значение «Имя, Host API» sounddevice
+    однозначно находит по подстрокам и после переподключения устройства (номера при этом меняются).
+    """
+    try:
+        devs = sd.query_devices()
+        apis = sd.query_hostapis()
+        default_in = sd.default.device[0]
+        if default_in is None or int(default_in) < 0:
+            api = int(sd.default.hostapi)
+        else:
+            api = devs[int(default_in)]["hostapi"]
+    except Exception as e:  # noqa: BLE001
+        log.debug("Список микрофонов PortAudio: %s", e)
+        return []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for d in devs:
+        name = d["name"]
+        if d["max_input_channels"] <= 0 or d["hostapi"] != api or name in seen:
+            continue
+        seen.add(name)
+        out.append({"kind": "device", "value": f"{name}, {apis[api]['name']}", "label": name})
+    return out
+
+
+def refresh_portaudio(sd) -> None:
+    """Перечитать список устройств (новый USB-микрофон). Только когда ни один поток не открыт."""
+    sd._terminate()
+    sd._initialize()
+
+
+# ======================================================================== окно настроек
+MODELS = [
+    ("gigaam-v3-e2e-rnnt", "GigaAM v3 с пунктуацией, точнее (по умолчанию)"),
+    ("gigaam-v3-e2e-ctc", "GigaAM v3 с пунктуацией, быстрее"),
+    ("gigaam-multilingual-ctc", "Многоязычная: рус., англ., каз., кирг., узб. (без пунктуации)"),
+]
+MODEL_HINT = "Новая модель скачается при перезапуске: около 1 ГБ, нужен интернет"
+SETTINGS_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice_drop_settings.py")
+
+
+def mic_field(items: list[dict], kind: str | None, value: str | None) -> dict:
+    """Поле «Микрофон»: значение — «device:<--device>» или «source:<--source>», пустое — системный."""
+    return {"id": "mic", "type": "choice", "label": "Микрофон", "mic": True,
+            "options": [["", DEFAULT_INPUT_LABEL]] + [[f"{d['kind']}:{d['value']}", d["label"]] for d in items],
+            "value": f"{kind}:{value}" if kind and value else ""}
+
+
+def choice_field(fid: str, label: str, opt: str, options, value, default, restart=False, hint=None) -> dict:
+    options = [list(o) for o in options]
+    if value not in [o[0] for o in options]:
+        options.append([value, str(value)])  # значение задано вручную в файле параметров
+    return {"id": fid, "type": "choice", "label": label, "opt": opt, "default": default,
+            "options": options, "value": value, "restart": restart, "hint": hint}
+
+
+def flag_field(fid: str, label: str, flag: str, value: bool, flag_when: bool, restart=False,
+               also_remove: tuple[str, ...] = ()) -> dict:
+    """Галочка; флаг flag пишется в параметры, когда галочка == flag_when."""
+    return {"id": fid, "type": "bool", "label": label, "flag": flag, "flag_when": flag_when,
+            "value": value, "restart": restart, "also_remove": list(also_remove)}
+
+
+def settings_to_args(fields: list[dict], values: dict) -> tuple[list[list[str]], tuple, tuple, set]:
+    """Значения формы → (что дописать, какие опции со значением убрать, какие флаги убрать, id изменённых полей)."""
+    add: list[list[str]] = []
+    valued: list[str] = []
+    flags: list[str] = []
+    changed: set = set()
+    for f in fields:
+        v = values.get(f["id"], f["value"])
+        if v != f["value"]:
+            changed.add(f["id"])
+        if f.get("mic"):
+            valued += ["--device", "--source"]
+            kind, _, val = str(v).partition(":")
+            if kind in ("device", "source") and val:
+                add.append([f"--{kind}", val])
+        elif f["type"] == "choice":
+            valued.append(f["opt"])
+            if v != f["default"]:
+                add.append([f["opt"], v])
+        else:
+            flags += [f["flag"], *f.get("also_remove", [])]
+            if bool(v) == f["flag_when"]:
+                add.append([f["flag"]])
+    return add, tuple(valued), tuple(flags), changed
+
+
+def run_settings_form(form: dict, python: str | None = None) -> dict | None:
+    """Показывает окно настроек отдельным процессом и ждёт его закрытия.
+    Возвращает {id: значение} или None (отмена). Бросает RuntimeError, если окно не открылось
+    (например, нет tkinter)."""
+    import json
+    import subprocess
+
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
+    r = subprocess.run([python or sys.executable, SETTINGS_SCRIPT], input=json.dumps(form, ensure_ascii=False),
+                       capture_output=True, text=True, encoding="utf-8", env=env, **kw)
+    if r.returncode == 0:
+        return json.loads(r.stdout)["values"]
+    if r.returncode == 1 and not r.stderr.strip():
+        return None
+    raise RuntimeError((r.stderr.strip().splitlines() or [f"код {r.returncode}"])[-1])
+
+
+# ======================================================================== обновления
+UPDATE_REPO = "Aleksandr-Igevskii/voice-drop"
+RELEASES_PAGE = f"https://github.com/{UPDATE_REPO}/releases/latest"
+LATEST_API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
+UPDATE_INTERVAL_S = 24 * 3600
+UPDATE_FIRST_DELAY_S = 90
+
+
+def app_version() -> str:
+    """Версия из файла VERSION: в пакете и в установке лежит рядом, в исходниках — в корне проекта."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (os.path.join(here, "VERSION"), os.path.join(os.path.dirname(here), "VERSION")):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read().strip() or "dev"
+        except OSError:
+            pass
+    return "dev"
+
+
+def parse_version(v: str | None) -> tuple[int, ...] | None:
+    """«v1.2.10» → (1, 2, 10); всё, что не похоже на версию, → None."""
+    v = (v or "").strip().lstrip("vV")
+    parts = v.split(".")
+    if not v or not all(p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def _http_get(url: str, accept: str, timeout: float = 20.0) -> bytes:
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": f"voice-drop/{app_version()}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (только https-адреса GitHub)
+        return r.read()
+
+
+def check_latest(current: str, asset_pattern: str, fetch=None) -> dict | None:
+    """Последний релиз на GitHub, если он новее current и в нём есть файл под asset_pattern (regex).
+
+    Возвращает {"version", "name", "url", "sha256", "page"}; sha256 может быть None, если GitHub
+    не сообщил хеш файла (тогда устанавливать автоматически нельзя, только открыть страницу релиза).
+    """
+    import json
+    import re
+
+    cur = parse_version(current)
+    if cur is None:
+        raise ValueError(f"версия программы неизвестна ({current})")
+    fetch = fetch or (lambda url: _http_get(url, "application/vnd.github+json"))
+    rel = json.loads(fetch(LATEST_API))
+    if rel.get("draft") or rel.get("prerelease"):
+        return None
+    new = parse_version(rel.get("tag_name"))
+    if new is None or new <= cur:
+        return None
+    for a in rel.get("assets") or []:
+        if re.fullmatch(asset_pattern, a.get("name") or ""):
+            digest = a.get("digest") or ""
+            sha = digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else None
+            return {"version": ".".join(map(str, new)), "name": a["name"], "url": a["browser_download_url"],
+                    "sha256": sha, "page": rel.get("html_url") or RELEASES_PAGE,
+                    "notes": (rel.get("body") or "").strip()}
+    return None
+
+
+def download_verified(info: dict, dest_dir: str, fetch=None) -> str:
+    """Скачивает файл обновления и сверяет SHA256. Возвращает путь; при несовпадении бросает ValueError."""
+    import hashlib
+
+    if not info.get("sha256"):
+        raise ValueError("GitHub не сообщил SHA256 файла обновления")
+    if not str(info["url"]).startswith("https://"):
+        raise ValueError(f"небезопасный адрес обновления: {info['url']}")
+    fetch = fetch or (lambda url: _http_get(url, "application/octet-stream", timeout=300))
+    data = fetch(info["url"])
+    got = hashlib.sha256(data).hexdigest()
+    if got != info["sha256"]:
+        raise ValueError(f"SHA256 скачанного файла не совпал (ожидался {info['sha256']}, получен {got})")
+    os.makedirs(dest_dir, exist_ok=True)
+    path = os.path.join(dest_dir, os.path.basename(info["name"]))
+    tmp = path + ".part"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+    return path
+
+
+def notes_headings(md: str) -> list[str]:
+    """Заголовки разделов описания релиза («Новое», «Исправлено»…), чтобы выделить их в окне."""
+    import re
+
+    return [m[1].strip() for m in re.finditer(r"^#{1,6}\s*(.+)$", md, flags=re.M)]
+
+
+def notes_to_text(md: str) -> str:
+    """Описание релиза (Markdown из CHANGELOG.md) → простой текст для окна «Что нового».
+
+    Строки-продолжения (перенос внутри пункта или абзаца) склеиваются, чтобы текст
+    переносился по ширине окна, а не там, где был перенос в исходнике."""
+    import re
+
+    out: list[str] = []
+    joinable = False  # можно ли приклеить следующую строку к предыдущей
+    for raw in md.replace("\r\n", "\n").splitlines():
+        heading = re.match(r"^#{1,6}\s*", raw)
+        bullet = re.match(r"^\s*[-*]\s+", raw)
+        line = re.sub(r"^#{1,6}\s*", "", raw)
+        line = re.sub(r"^(\s*)[-*]\s+", r"\1• ", line)
+        line = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m[1] or m[2], line)
+        line = re.sub(r"`([^`]*)`", r"\1", line)
+        line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line)   # [текст](ссылка) → текст
+        if not line.strip():
+            out.append("")
+            joinable = False
+        elif joinable and not heading and not bullet:
+            out[-1] += " " + line.strip()
+        else:
+            out.append(line.rstrip())
+            joinable = not heading
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def confirm_update(info: dict) -> bool:
+    """Окно «Что нового в версии X» с кнопками «Установить» / «Позже». Если окно не открылось
+    (нет tkinter), считаем, что пользователь согласен: он сам выбрал «Установить обновление»."""
+    v = info["version"]
+    form = {"title": f"Обновление Voice Drop до версии {v}", "ok_label": "Установить", "cancel_label": "Позже",
+            "fields": [{"id": "notes", "type": "text", "label": f"Что нового в версии {v}",
+                        "value": notes_to_text(info.get("notes") or "") or "Описание версии не опубликовано.",
+                        "bold_lines": notes_headings(info.get("notes") or "")}]}
+    try:
+        return run_settings_form(form) is not None
+    except Exception as e:  # noqa: BLE001
+        log.warning("Окно «Что нового» не открылось (%s), продолжаю установку", e)
+        return True
+
+
+class UpdateChecker:
+    """Фоновая проверка обновлений: через UPDATE_FIRST_DELAY_S после запуска, затем раз в сутки.
+
+    enabled() опрашивается перед каждой проверкой, так что галочку в настройках можно менять на ходу.
+    on_found(info) вызывается один раз на каждую новую версию.
+    """
+
+    def __init__(self, current: str, asset_pattern: str, enabled, on_found, fetch=None):
+        self.current = current
+        self.asset_pattern = asset_pattern
+        self.enabled = enabled
+        self.on_found = on_found
+        self.fetch = fetch
+        self.found: dict | None = None
+        self._announced: str | None = None
+        self._stop = threading.Event()
+
+    def check(self) -> dict | None:
+        info = check_latest(self.current, self.asset_pattern, self.fetch)
+        if info:
+            self.found = info
+            if info["version"] != self._announced:
+                self._announced = info["version"]
+                self.on_found(info)
+        return info
+
+    def _loop(self, first_delay: float, interval: float) -> None:
+        delay = first_delay
+        while not self._stop.wait(delay):
+            delay = interval
+            if not self.enabled() or parse_version(self.current) is None:
+                continue
+            try:
+                self.check()
+            except Exception as e:  # noqa: BLE001 — нет сети и т.п.: попробуем в следующий раз
+                log.info("Проверка обновлений не удалась: %s", e)
+                delay = min(interval, 3600.0)
+
+    def start(self, first_delay: float = UPDATE_FIRST_DELAY_S, interval: float = UPDATE_INTERVAL_S) -> None:
+        threading.Thread(target=self._loop, args=(first_delay, interval), name="updates", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+# ======================================================================== режим проверки на файле
+def read_wav(path: str) -> tuple[np.ndarray, int]:
+    """WAV 16 бит → моно float32 в [-1, 1] и частота."""
+    import wave
+
+    with wave.open(path) as w:
+        sr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        raw = w.readframes(w.getnframes())
+    if sw != 2:
+        raise SystemExit("Нужен WAV 16 бит")
+    x = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    if ch > 1:
+        x = x.reshape(-1, ch).mean(axis=1)
+    return x, sr
+
+
+def run_test_file(args) -> None:
+    """Прогоняет WAV через Session, имитируя поток с микрофона (ускоренно в args.speed раз)."""
+    x, sr = read_wav(args.test_file)
+    s = Session(Recognizer(args.model, args.quantization, dry=args.dry_asr), sr)
+    step = int(sr * 0.05)
+    t0 = time.time()
+    for i in range(0, len(x), step):
+        s.feed(x[i:i + step])
+        time.sleep(0.05 / args.speed)
+    t1 = time.time()
+    text = s.finish()
+    print(f"\nРезультат (после «отпускания» ждали {time.time() - t1:.2f} с, всего {time.time() - t0:.1f} с):\n{text}")

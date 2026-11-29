@@ -8,10 +8,13 @@ rem Результат: dist\VoiceDrop-Setup-<версия>.exe в корне п
 set "HERE=%~dp0"
 set "ROOT=%HERE%..\.."
 
-rem ---- версия: аргумент, иначе linux\VERSION, иначе 1.2.0
+rem ---- версия: аргумент, иначе файл VERSION в корне проекта
 set "VER=%~1"
-if not defined VER if exist "%ROOT%\linux\VERSION" set /p VER=<"%ROOT%\linux\VERSION"
-if not defined VER set "VER=1.2.0"
+if not defined VER if exist "%ROOT%\VERSION" set /p VER=<"%ROOT%\VERSION"
+if not defined VER (
+  echo ОШИБКА: не найден файл VERSION в корне проекта.
+  goto :fail
+)
 for /f "tokens=* delims= " %%v in ("%VER%") do set "VER=%%v"
 
 rem ---- ищем ISCC.exe

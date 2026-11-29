@@ -1,0 +1,6 @@
+# Зависимости Voice Drop для Linux. Закреплённые версии с хешами: linux.lock
+# (обновить: uv pip compile --universal --generate-hashes --python-version 3.10 requirements/linux.in -o requirements/linux.lock)
+onnx-asr[cpu,hub]
+sounddevice
+evdev
+numpy

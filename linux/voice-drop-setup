@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Настройка Voice Drop для текущего пользователя (без sudo):
-#   * venv с onnx-asr, sounddevice, evdev, numpy в ~/.local/share/voice-drop/venv;
+#   * venv с onnx-asr, sounddevice, evdev, numpy (версии из requirements/linux.lock) в ~/.local/share/voice-drop/venv;
 #   * отключение штатного действия CapsLock (опция XKB caps:none) в KDE;
 #   * по желанию: правило WirePlumber, отключающее HDMI-звук встроенной карты;
 #   * скачивание модели распознавания.
@@ -13,7 +13,7 @@ VENV="$DATA_HOME/voice-drop/venv"
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/voice-drop"
 WP_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber"
 MODEL="${MODEL:-gigaam-v3-e2e-rnnt}"
-STAMP_VERSION="$(cat "$LIBDIR/VERSION" 2>/dev/null || echo dev)"
+STAMP_VERSION="$(cat "$LIBDIR/VERSION" 2>/dev/null || cat "$LIBDIR/../VERSION" 2>/dev/null || echo dev)"
 WP_SRC_DIR="$LIBDIR/wireplumber"
 [[ -d "$WP_SRC_DIR" ]] || WP_SRC_DIR="$LIBDIR/data/wireplumber"   # запуск прямо из исходников
 
@@ -83,7 +83,23 @@ say "Виртуальное окружение Python → $VENV"
 mkdir -p "$(dirname "$VENV")" "$CONF_DIR"
 [[ -x "$VENV/bin/python" ]] || python3 -m venv "$VENV"
 "$VENV/bin/python" -m pip install -q --upgrade pip
-"$VENV/bin/python" -m pip install -q "onnx-asr[cpu,hub]" sounddevice evdev numpy
+# Версии закреплены с хешами (requirements/linux.lock). Если так поставить не вышло
+# (например, для новой версии Python ещё нет нужных сборок), ставим последние версии.
+REQ_DIR="$LIBDIR/requirements"
+[[ -d "$REQ_DIR" ]] || REQ_DIR="$LIBDIR/../requirements"   # запуск прямо из исходников
+PIP_LOG="$(mktemp)"
+if ! "$VENV/bin/python" -m pip install -q --require-hashes -r "$REQ_DIR/linux.lock" 2> >(tee "$PIP_LOG" >&2); then
+  sleep 0.2  # дать tee дописать лог
+  if grep -q "DO NOT MATCH THE HASHES" "$PIP_LOG"; then
+    rm -f "$PIP_LOG"
+    echo "Скачанный пакет не совпал с закреплённым хешем: он повреждён или подменён. Установка остановлена." >&2
+    echo "Попробуйте ещё раз позже или через другую сеть." >&2
+    exit 1
+  fi
+  warn "Не удалось поставить закреплённые версии пакетов, ставлю последние (requirements/linux.in)."
+  "$VENV/bin/python" -m pip install -q -r "$REQ_DIR/linux.in"
+fi
+rm -f "$PIP_LOG"
 
 [[ -f "$CONF_DIR/args" ]] || cat > "$CONF_DIR/args" <<'EOF'
 # Параметры Voice Drop, по одному или несколько на строке. Примеры:

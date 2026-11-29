@@ -120,7 +120,7 @@ def write_ico(path: str, sizes=(16, 20, 24, 32, 40, 48, 64, 128, 256)) -> None:
     head = struct.pack("<HHH", 0, 1, len(sizes))
     off = 6 + 16 * len(sizes)
     ents = b""
-    for s, data in zip(sizes, pngs):
+    for s, data in zip(sizes, pngs, strict=True):
         ents += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(data), off)
         off += len(data)
     with open(path, "wb") as f:

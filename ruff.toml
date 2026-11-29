@@ -1,0 +1,11 @@
+# Линтер Python: ruff check .
+line-length = 120
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = [
+  "E261",   # выравнивание комментариев у констант
+  "E731",   # lambda в пунктах меню трея
+  "B008",
+]

@@ -9,7 +9,10 @@ AyatanaAppIndicator3 ставятся из пакетов (python3-gi, gir1.2-ay
 Протокол со основной программой:
   stdin:  «state loading|idle|rec|busy|error», «title <текст подсказки>»;
           конец stdin (основная программа завершилась) = выход;
-  stdout: «ready», «error <причина>», «quit» (выбран пункт меню «Выход»).
+  stdout: «ready», «error <причина>», «quit» (выбран пункт меню «Выход»),
+          «settings» (выбран пункт «Настройки…»: окно настроек открывает основная программа),
+          «check-update», «install-update» (пункты меню обновлений).
+  stdin:  «update <версия>» показывает пункт «Установить обновление <версия>», «update» скрывает его.
 """
 import os
 import subprocess
@@ -84,14 +87,18 @@ def main() -> None:
     menu.append(status_item)
     menu.append(Gtk.SeparatorMenuItem())
     log_path = os.environ.get("VOICE_DROP_LOG", os.path.expanduser("~/.local/state/voice-drop.log"))
-    args_path = os.environ.get("VOICE_DROP_ARGS", os.path.expanduser("~/.config/voice-drop/args"))
-    for label, cb in (("Открыть лог", lambda *_: open_path(log_path)),
-                      ("Настройки (args)", lambda *_: open_path(args_path)),
+    update_item = Gtk.MenuItem(label="Установить обновление")
+    update_item.connect("activate", lambda *_: out("install-update"))
+    menu.append(update_item)
+    for label, cb in (("Настройки…", lambda *_: out("settings")),
+                      ("Проверить обновления", lambda *_: out("check-update")),
+                      ("Открыть лог", lambda *_: open_path(log_path)),
                       ("Выход", lambda *_: out("quit"))):
         item = Gtk.MenuItem(label=label)
         item.connect("activate", cb)
         menu.append(item)
     menu.show_all()
+    update_item.hide()
     ind.set_menu(menu)
 
     buf = bytearray()
@@ -103,6 +110,12 @@ def main() -> None:
         elif cmd == "title":
             ind.set_title(arg)
             status_item.set_label(arg)
+        elif cmd == "update":
+            if arg:
+                update_item.set_label(f"Установить обновление {arg}")
+                update_item.show()
+            else:
+                update_item.hide()
 
     def on_stdin(fd, cond):
         try:

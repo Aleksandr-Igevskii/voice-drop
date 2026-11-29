@@ -1,0 +1,7 @@
+# Зависимости Voice Drop для Windows. Закреплённые версии с хешами: windows.lock
+# (обновить: uv pip compile --universal --generate-hashes --python-version 3.10 requirements/windows.in -o requirements/windows.lock)
+onnx-asr[cpu,hub]
+sounddevice
+numpy
+pystray
+pillow

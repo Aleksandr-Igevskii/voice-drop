@@ -106,11 +106,13 @@ function Find-Python {
 function Run-Pip([string[]]$PipArgs, [int]$Lo, [int]$Hi) {
     # pip с прогрессом по строкам «Collecting/Downloading/Installing»; вывод идёт в лог/консоль
     $i = 0
+    $script:PipHashMismatch = $false
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'   # stderr pip в PowerShell 5.1 иначе считается ошибкой
     & $venvPy -m pip @PipArgs --disable-pip-version-check --progress-bar off 2>&1 | ForEach-Object {
         $line = "$_"
         Write-Host $line
+        if ($line -match 'DO NOT MATCH THE HASHES') { $script:PipHashMismatch = $true }
         if ($line -match '^\s*(Collecting|Downloading|Installing collected)\s+(\S+)') {
             $i++
             $pct = $Lo + [Math]::Min(($Hi - $Lo) - 1, [int]($i * ($Hi - $Lo) / 40))
@@ -135,10 +137,17 @@ if (-not $py) {
     if (-not $py) {
         # из установщика (ради прогресса) и без winget качаем напрямую с python.org
         $PyVer = '3.12.10'
+        # SHA256 установщика; сверено с MD5 на https://www.python.org/downloads/release/python-31210/
+        $PySha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
         $PyUrl = "https://www.python.org/ftp/python/$PyVer/python-$PyVer-amd64.exe"
         $PyExe = Join-Path $env:TEMP "python-$PyVer-amd64.exe"
         Step 2 "Скачиваю Python $PyVer с python.org"
         Download-File $PyUrl $PyExe 2 18 'Скачиваю Python'
+        $got = (Get-FileHash -LiteralPath $PyExe -Algorithm SHA256).Hash
+        if ($got -ne $PySha256) {
+            Remove-Item $PyExe -ErrorAction SilentlyContinue
+            throw "Скачанный установщик Python повреждён или подменён (SHA256 $got). Попробуйте ещё раз или поставьте Python 3.12 с python.org вручную."
+        }
         Step 18 'Устанавливаю Python (около минуты)'
         $p = Start-Process -FilePath $PyExe -Wait -PassThru -WindowStyle Hidden -ArgumentList @(
             '/quiet', 'InstallAllUsers=0', 'PrependPath=0', 'Include_launcher=1',
@@ -198,6 +207,15 @@ foreach ($ico in @((Join-Path $Src 'voice-drop.ico'), (Join-Path $Src 'installer
 }
 Copy-Item (Join-Path $Src 'voice_drop_win.py') (Join-Path $App 'voice_drop_win.py') -Force
 Copy-Item (Join-Path $Src 'fetch_model.py') (Join-Path $App 'fetch_model.py') -Force
+# общий модуль: в установке лежит рядом, в исходниках — в core\
+$core = Join-Path $Src 'voice_drop_core.py'
+if (-not (Test-Path $core)) { $core = Join-Path (Split-Path -Parent $Src) 'core\voice_drop_core.py' }
+Copy-Item $core (Join-Path $App 'voice_drop_core.py') -Force
+Copy-Item (Join-Path (Split-Path -Parent $core) 'voice_drop_settings.py') (Join-Path $App 'voice_drop_settings.py') -Force
+# версия (для проверки обновлений): в установке лежит рядом, в исходниках — в корне проекта
+$ver = Join-Path $Src 'VERSION'
+if (-not (Test-Path $ver)) { $ver = Join-Path (Split-Path -Parent $Src) 'VERSION' }
+Copy-Item $ver (Join-Path $App 'VERSION') -Force
 $venvPy = Join-Path $App 'venv\Scripts\python.exe'
 if (-not (Test-Path $venvPy)) {
     & $py -m venv (Join-Path $App 'venv')
@@ -206,8 +224,18 @@ if (-not (Test-Path $venvPy)) {
 
 Step 28 'Ставлю Python-пакеты'
 if ((Run-Pip @('install', '-q', '--upgrade', 'pip') 28 29) -ne 0) { throw 'Ошибка обновления pip' }
-if ((Run-Pip @('install', 'onnx-asr[cpu,hub]', 'sounddevice', 'numpy', 'pystray', 'pillow') 29 45) -ne 0) {
-    throw 'Ошибка установки Python-пакетов (нужен доступ к pypi.org)'
+# Версии закреплены с хешами (requirements\windows.lock). Если так поставить не вышло
+# (например, для новой версии Python ещё нет нужных сборок), ставим последние версии.
+$Req = Join-Path $Src 'requirements'
+if (-not (Test-Path $Req)) { $Req = Join-Path (Split-Path -Parent $Src) 'requirements' }   # запуск из исходников
+if ((Run-Pip @('install', '--require-hashes', '-r', (Join-Path $Req 'windows.lock')) 29 45) -ne 0) {
+    if ($script:PipHashMismatch) {
+        throw 'Скачанный пакет не совпал с закреплённым хешем: он повреждён или подменён. Попробуйте ещё раз позже или через другую сеть.'
+    }
+    Write-Host '  Не удалось поставить закреплённые версии пакетов, ставлю последние (windows.in)' -ForegroundColor Yellow
+    if ((Run-Pip @('install', '-r', (Join-Path $Req 'windows.in')) 29 45) -ne 0) {
+        throw 'Ошибка установки Python-пакетов (нужен доступ к pypi.org)'
+    }
 }
 
 # ---------------------------------------------------------------- 3. модель
@@ -244,7 +272,7 @@ if (-not $NoStart) {
 }
 Progress 100 'Готово'
 Write-Host ''
-Write-Host 'Готово! В трее появится значок микрофона: серый - загрузка, синий - можно говорить.' -ForegroundColor Green
+Write-Host 'Готово! В трее появится капля: серая - загрузка, синяя - можно говорить.' -ForegroundColor Green
 Write-Host 'Держите CapsLock и говорите, отпустите - текст вставится в позицию курсора.'
 Write-Host 'Shift+CapsLock работает как обычный CapsLock.'
 Write-Host "Настройки: $env:APPDATA\voice-drop\args.txt   Лог: $App\log.txt"

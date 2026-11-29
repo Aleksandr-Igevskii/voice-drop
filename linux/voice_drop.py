@@ -20,6 +20,7 @@ Voice Drop — голосовой ввод «push-to-talk» для Linux (KDE Pl
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import selectors
@@ -32,16 +33,38 @@ import time
 
 import numpy as np
 
-log = logging.getLogger("voice-drop")
+# общий модуль voice_drop_core.py: в пакете и в установке лежит рядом, в исходниках — в ../core
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _d in (os.path.join(os.path.dirname(_HERE), "core"), _HERE):
+    if os.path.isfile(os.path.join(_d, "voice_drop_core.py")) and _d not in sys.path:
+        sys.path.insert(0, _d)
+from voice_drop_core import (  # noqa: E402
+    MIN_PRESS_S,
+    MODEL_HINT,
+    MODELS,
+    RELEASES_PAGE,
+    AudioHang,
+    Recognizer,
+    Session,
+    UpdateChecker,
+    app_version,
+    choice_field,
+    confirm_update,
+    device_arg,
+    download_verified,
+    flag_field,
+    mic_field,
+    portaudio_inputs,
+    read_args_file,
+    run_settings_form,
+    run_test_file,
+    settings_to_args,
+    update_args_file,
+)
+from voice_drop_core import load_sounddevice as core_load_sounddevice  # noqa: E402
+from voice_drop_core import run_with_timeout as core_run_with_timeout  # noqa: E402
 
-# ---------------------------------------------------------------- параметры сегментации
-FRAME_S = 0.03          # длина кадра для оценки громкости
-MIN_SEG_S = 2.5         # не резать фразы короче этого
-MAX_SEG_S = 20.0        # принудительный разрез (GigaAM лучше всего работает на отрезках до ~25 с)
-SIL_MIN_S = 0.45        # пауза, по которой режем
-SIL_MARGIN_DB = 8.0     # «тишина» = не громче уровня шума + столько дБ
-SPEECH_MARGIN_DB = 10.0 # отрезок без кадров громче шум+столько дБ считаем пустым
-MIN_PRESS_S = 0.25      # случайное короткое нажатие игнорируем
+log = logging.getLogger("voice-drop")
 
 PASTE_COMBOS = {
     "shift+insert": ("KEY_LEFTSHIFT", "KEY_INSERT"),
@@ -49,9 +72,17 @@ PASTE_COMBOS = {
     "ctrl+shift+v": ("KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_V"),
 }
 VKBD_NAME = "Voice Drop virtual keyboard"
+KEYS = [("KEY_CAPSLOCK", "CapsLock"), ("KEY_RIGHTCTRL", "Правый Ctrl"), ("KEY_RIGHTALT", "Правый Alt"),
+        ("KEY_RIGHTMETA", "Правая Super (Win)"), ("KEY_COMPOSE", "Клавиша меню"), ("KEY_SCROLLLOCK", "Scroll Lock"),
+        ("KEY_PAUSE", "Pause"), ("KEY_INSERT", "Insert"), ("KEY_F12", "F12"), ("KEY_F13", "F13"), ("KEY_F14", "F14")]
+PASTE_LABELS = [("shift+insert", "Shift+Insert (работает и в терминалах)"), ("ctrl+v", "Ctrl+V"),
+                ("ctrl+shift+v", "Ctrl+Shift+V")]
 LOG_FILE = os.environ.get("VOICE_DROP_LOG") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "voice-drop.log")
-ARGS_FILE = os.path.expanduser("~/.config/voice-drop/args")
+ARGS_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voice-drop", "args")
+CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "voice-drop")
+UPDATE_ASSET = r"voice-drop_[0-9.]+_all\.deb"
+LAUNCHER = "/usr/bin/voice-drop"
 SYSTEM_PYTHON = "/usr/bin/python3"  # для значка в трее нужен системный python3-gi
 
 AUDIO_HANG_HELP = (
@@ -65,178 +96,46 @@ AUDIO_HANG_HELP = (
 )
 
 
-class AudioHang(RuntimeError):
-    pass
-
-
 def run_with_timeout(fn, timeout: float, what: str):
-    """Выполняет fn() в отдельном потоке. Если зависло, бросает AudioHang (поток остаётся висеть)."""
-    box: dict = {}
-
-    def target():
-        try:
-            box["value"] = fn()
-        except BaseException as e:  # noqa: BLE001
-            box["error"] = e
-
-    th = threading.Thread(target=target, name=f"timeout:{what}", daemon=True)
-    th.start()
-    th.join(timeout)
-    if th.is_alive():
-        raise AudioHang(AUDIO_HANG_HELP.format(what=what, timeout=timeout))
-    if "error" in box:
-        raise box["error"]
-    return box.get("value")
+    return core_run_with_timeout(fn, timeout, what, AUDIO_HANG_HELP)
 
 
 def load_sounddevice(timeout: float):
-    def imp():
-        import sounddevice
-
-        return sounddevice
-
-    return run_with_timeout(imp, timeout, "import sounddevice (инициализация PortAudio)")
+    return core_load_sounddevice(timeout, AUDIO_HANG_HELP)
 
 
-# ======================================================================== аудио-утилиты
-def frame_db(x: np.ndarray, sr: int) -> np.ndarray:
-    n = max(1, int(sr * FRAME_S))
-    m = len(x) // n
-    if m == 0:
-        return np.zeros(0, dtype=np.float32)
-    f = x[: m * n].reshape(m, n)
-    rms = np.sqrt(np.mean(f * f, axis=1) + 1e-12)
-    return 20.0 * np.log10(rms)
+# ======================================================================== микрофоны PipeWire / PulseAudio
+def pulse_sources(run=subprocess.run) -> list[dict] | None:
+    """Микрофоны из PipeWire/PulseAudio (pactl), без мониторов выходов.
 
-
-def noise_floor(db: np.ndarray) -> float:
-    if len(db) == 0:
-        return -60.0
-    return float(max(np.percentile(db, 10), -75.0))
-
-
-def find_cut(pending: np.ndarray, sr: int, floor_db: float) -> int | None:
-    """Возвращает индекс сэмпла, по которому стоит отрезать готовую фразу, или None."""
-    n = max(1, int(sr * FRAME_S))
-    db = frame_db(pending, sr)
-    fn = len(db)
-    min_f = int(MIN_SEG_S / FRAME_S)
-    if fn <= min_f:
+    [{"kind": "source", "value": "<имя источника>", "label": "<понятное название>"}];
+    None, если pactl нет или звуковой сервер не ответил.
+    """
+    if not shutil.which("pactl"):
         return None
-    silent = db < floor_db + SIL_MARGIN_DB
-    need = int(SIL_MIN_S / FRAME_S)
-
-    best = None
-    k = min_f
-    while k < fn:
-        if silent[k]:
-            start = k
-            while k < fn and silent[k]:
-                k += 1
-            if k - start >= need:
-                best = (start + k) // 2  # середина паузы; берём самую позднюю подходящую
-        else:
-            k += 1
-    if best is not None:
-        return best * n
-
-    if fn * FRAME_S >= MAX_SEG_S:
-        tail = int(5.0 / FRAME_S)
-        lo = max(min_f, fn - tail)
-        return int(lo + int(np.argmin(db[lo:]))) * n
-    return None
-
-
-def has_speech(seg: np.ndarray, sr: int, floor_db: float) -> bool:
-    db = frame_db(seg, sr)
-    if len(db) == 0:
-        return False
-    loud = db > max(floor_db + SPEECH_MARGIN_DB, -55.0)
-    return int(loud.sum()) * FRAME_S >= 0.15
-
-
-# ======================================================================== распознавание
-class Recognizer:
-    def __init__(self, model_name: str, quantization: str | None, dry: bool = False):
-        self.lock = threading.Lock()
-        self.dry = dry
-        if dry:
-            self.model = None
-            return
-        import onnx_asr
-
-        log.info("Загружаю модель %s (первый запуск скачивает её с Hugging Face)…", model_name)
-        t = time.time()
-        self.model = onnx_asr.load_model(model_name, quantization=quantization)
-        self.model.recognize(np.zeros(16000, dtype=np.float32), sample_rate=16000)  # прогрев
-        log.info("Модель готова за %.1f с", time.time() - t)
-
-    def __call__(self, audio: np.ndarray, sr: int) -> str:
-        if self.dry:
-            return f"[{len(audio) / sr:.1f}с]"
-        with self.lock:
-            t = time.time()
-            text = self.model.recognize(audio.astype(np.float32), sample_rate=sr)
-            log.debug("ASR %.1f с аудио за %.2f с: %r", len(audio) / sr, time.time() - t, text)
-        return (text or "").strip()
-
-
-# ======================================================================== сессия диктовки
-class Session:
-    """Одно нажатие клавиши: накопление звука, нарезка на фразы и распознавание на лету."""
-
-    def __init__(self, recognize: Recognizer, sr: int):
-        self.recognize = recognize
-        self.sr = sr
-        self.chunks: list[np.ndarray] = []
-        self.lock = threading.Lock()
-        self.stopped = threading.Event()
-        self.texts: list[str] = []
-        self.cut = 0
-        self.started = time.time()
-        self.worker = threading.Thread(target=self._run, daemon=True)
-        self.worker.start()
-
-    def feed(self, chunk: np.ndarray) -> None:
-        with self.lock:
-            self.chunks.append(chunk)
-
-    def _audio(self) -> np.ndarray:
-        with self.lock:
-            if len(self.chunks) > 1:
-                self.chunks = [np.concatenate(self.chunks)]
-            return self.chunks[0] if self.chunks else np.zeros(0, dtype=np.float32)
-
-    def _process(self, seg: np.ndarray, floor: float) -> None:
-        if has_speech(seg, self.sr, floor):
-            text = self.recognize(seg, self.sr)
-            if text:
-                self.texts.append(text)
-                log.info("  … %s", text)
-
-    def _run(self) -> None:
-        while not self.stopped.wait(0.3):
-            audio = self._audio()
-            floor = noise_floor(frame_db(audio, self.sr))
-            cp = find_cut(audio[self.cut:], self.sr, floor)
-            if cp:
-                seg = audio[self.cut: self.cut + cp]
-                self.cut += cp
-                self._process(seg, floor)
-        audio = self._audio()
-        floor = noise_floor(frame_db(audio, self.sr))
-        rest = audio[self.cut:]
-        # хвост тоже может оказаться длинным (если ASR не успевал) — режем по паузам
-        while len(rest) > MAX_SEG_S * self.sr:
-            cp = find_cut(rest, self.sr, floor) or int(MAX_SEG_S * self.sr)
-            self._process(rest[:cp], floor)
-            rest = rest[cp:]
-        self._process(rest, floor)
-
-    def finish(self) -> str:
-        self.stopped.set()
-        self.worker.join()
-        return " ".join(self.texts).strip()
+    try:
+        r = run(["pactl", "-f", "json", "list", "sources"], capture_output=True, timeout=5)
+        if r.returncode == 0:
+            items = []
+            for src in json.loads(r.stdout.decode(errors="replace") or "[]"):
+                name = src.get("name") or ""
+                if not name or name.endswith(".monitor") or src.get("monitor_of_sink") not in (None, "", "n/a"):
+                    continue
+                items.append({"kind": "source", "value": name, "label": src.get("description") or name})
+            return items
+        # старый pactl без -f json: только имена
+        r = run(["pactl", "list", "sources", "short"], capture_output=True, timeout=5)
+        if r.returncode != 0:
+            return None
+        items = []
+        for line in r.stdout.decode(errors="replace").splitlines():
+            parts = line.split("\t")
+            if len(parts) > 1 and not parts[1].endswith(".monitor"):
+                items.append({"kind": "source", "value": parts[1], "label": parts[1]})
+        return items
+    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+        log.debug("pactl: %s", e)
+        return None
 
 
 # ======================================================================== буфер обмена и вставка
@@ -248,22 +147,54 @@ class Clipboard:
         if missing:
             raise SystemExit(f"Не найдены утилиты: {', '.join(missing)} (sudo apt install wl-clipboard xclip)")
 
+    # служебные цели X11 и подсказки менеджеров буфера: это не содержимое
+    META_TYPES = {"TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS", "DELETE", "INSERT_PROPERTY",
+                  "INSERT_SELECTION", "CLIPBOARD_MANAGER"}
+    TEXT_TYPES = {"UTF8_STRING", "STRING", "TEXT", "COMPOUND_TEXT"}
+
     def _set(self, text: str, primary: bool = False) -> None:
+        self._set_bytes(text.encode(), None, primary)
+
+    def _set_bytes(self, data: bytes, mime: str | None, primary: bool = False) -> None:
         if self.wayland:
-            cmd = ["wl-copy", "--type", "text/plain;charset=utf-8"] + (["--primary"] if primary else [])
+            cmd = ["wl-copy", "--type", mime or "text/plain;charset=utf-8"] + (["--primary"] if primary else [])
         else:
-            cmd = ["xclip", "-selection", "primary" if primary else "clipboard", "-i"]
-        subprocess.run(cmd, input=text.encode(), stdout=subprocess.DEVNULL,
+            cmd = ["xclip", "-selection", "primary" if primary else "clipboard", "-i"] + (["-t", mime] if mime else [])
+        subprocess.run(cmd, input=data, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=3, check=False)
 
-    def get(self) -> str | None:
-        cmd = (["wl-paste", "--no-newline", "--type", "text"] if self.wayland
-               else ["xclip", "-selection", "clipboard", "-o"])
+    def _read(self, mime: str | None) -> bytes | None:
+        if self.wayland:
+            cmd = ["wl-paste", "--no-newline"] + (["--type", mime] if mime else ["--list-types"])
+        else:
+            cmd = ["xclip", "-selection", "clipboard", "-o", "-t", mime or "TARGETS"]
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=1)
-            return r.stdout.decode(errors="replace") if r.returncode == 0 else None
+            r = subprocess.run(cmd, capture_output=True, timeout=2)
+            return r.stdout if r.returncode == 0 else None
         except Exception:
             return None
+
+    def get(self) -> tuple[bytes, str | None] | None:
+        """Текущее содержимое буфера для восстановления: (данные, mime) или None.
+
+        Если в буфере есть текст, сохраняем текст (mime None). Если текста нет (например,
+        скопирована картинка), сохраняем первый «настоящий» формат как есть.
+        """
+        listing = self._read(None)
+        if not listing:
+            return None
+        types = [t.strip() for t in listing.decode(errors="replace").splitlines() if t.strip()]
+        if any(t.startswith("text/plain") or t in self.TEXT_TYPES for t in types):
+            data = self._read("text/plain;charset=utf-8" if self.wayland else "UTF8_STRING")
+            return (data, None) if data is not None else None
+        for t in types:
+            if t not in self.META_TYPES and t.upper() != t and not t.startswith("x-kde-"):
+                data = self._read(t)
+                return (data, t) if data else None
+        return None
+
+    def restore(self, saved: tuple[bytes, str | None]) -> None:
+        self._set_bytes(*saved)
 
     def set(self, text: str) -> None:
         self._set(text)
@@ -283,10 +214,14 @@ class Paster:
         try:
             self.ui = UInput({ecodes.EV_KEY: all_keys}, name=VKBD_NAME)
         except Exception as e:
-            raise SystemExit(f"Нет доступа к /dev/uinput ({e}). Переустановите пакет voice-drop и перелогиньтесь.")
+            raise SystemExit(f"Нет доступа к /dev/uinput ({e}). "
+                             "Переустановите пакет voice-drop и перелогиньтесь.") from e
         self.clip = Clipboard()
         self.restore = restore
         time.sleep(0.3)  # даём композитору заметить новое устройство
+
+    def set_combo(self, combo: str) -> None:
+        self.keys = [self.ecodes.ecodes[k] for k in PASTE_COMBOS[combo]]
 
     def _tap(self) -> None:
         ui, e = self.ui, self.ecodes
@@ -307,7 +242,7 @@ class Paster:
         if old is not None:
             def _restore():
                 time.sleep(0.6)
-                self.clip._set(old)
+                self.clip.restore(old)
             threading.Thread(target=_restore, daemon=True).start()
 
 
@@ -369,7 +304,9 @@ class Tray:
     """Значок в трее в отдельном процессе (системный python3 + AyatanaAppIndicator3).
 
     Протокол: в stdin помощника пишем строки «state <имя>» / «title <текст>»,
-    из его stdout читаем «quit» (пункт меню «Выход»). Закрытие stdin = выход помощника.
+    из его stdout читаем «quit» (пункт меню «Выход») и «settings» («Настройки…»).
+    Обновления: пишем «update <версия>» (показать пункт «Установить обновление») или «update»
+    (скрыть), читаем «check-update» и «install-update». Закрытие stdin = выход помощника.
     """
 
     TITLES = {"loading": "Voice Drop: загрузка модели…", "idle": "Voice Drop: держите {key} и говорите",
@@ -379,6 +316,9 @@ class Tray:
     def __init__(self, enabled: bool, key_name: str, on_quit):
         self.key_name = key_name
         self.on_quit = on_quit
+        self.on_settings = None  # назначает App, когда готов
+        self.on_check_update = None
+        self.on_install_update = None
         self.proc: subprocess.Popen | None = None
         self.lock = threading.Lock()
         if not enabled:
@@ -388,7 +328,7 @@ class Tray:
         if not os.path.exists(helper):
             log.warning("Значок в трее отключён: не найден %s", helper)
             return
-        env = dict(os.environ, VOICE_DROP_LOG=LOG_FILE, VOICE_DROP_ARGS=ARGS_FILE)
+        env = dict(os.environ, VOICE_DROP_LOG=LOG_FILE)
         try:
             self.proc = subprocess.Popen([py, helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          text=True, bufsize=1, env=env)
@@ -404,6 +344,13 @@ class Tray:
             line = line.strip()
             if line == "quit":
                 self.on_quit()
+            elif line in ("settings", "check-update", "install-update"):
+                cb = {"settings": self.on_settings, "check-update": self.on_check_update,
+                      "install-update": self.on_install_update}[line]
+                if cb is not None:
+                    cb()
+                else:
+                    notify("Подождите, пока загрузится модель.")
             elif line.startswith("error"):
                 log.warning("Значок в трее: %s (нужны пакеты python3-gi gir1.2-ayatanaappindicator3-0.1)",
                             line[5:].strip())
@@ -424,6 +371,9 @@ class Tray:
                 p.stdin.flush()
             except (BrokenPipeError, OSError, ValueError):
                 self.proc = None
+
+    def show_update(self, version: str | None) -> None:
+        self._send(f"update {version}" if version else "update")
 
     def set(self, state: str, title: str | None = None) -> None:
         self._send(f"state {state}")
@@ -456,16 +406,38 @@ class App:
         self.pending = 0
         self.pending_lock = threading.Lock()
         self.audio_hung: str | None = None  # текст ошибки, если микрофон однажды завис
+        self.stream_lock = threading.RLock()  # микрофон меняют и клавиша, и окно настроек
+        self.reopen_pending = False  # микрофон сменили во время записи
+        self.settings_busy = threading.Lock()
+        self.update_busy = threading.Lock()
+        self.updates = UpdateChecker(app_version(), UPDATE_ASSET, enabled=lambda: self.args.update_check,
+                                     on_found=self._on_update_found)
 
     # ---------- микрофон
     def _open_stream(self) -> None:
         if self.audio_hung:
             raise AudioHang(self.audio_hung)
-        try:
-            run_with_timeout(self._open_stream_impl, self.args.audio_timeout, "открытие микрофона")
-        except AudioHang as e:
-            self.audio_hung = str(e)
-            raise
+        with self.stream_lock:
+            try:
+                run_with_timeout(self._open_stream_impl, self.args.audio_timeout, "открытие микрофона")
+            except AudioHang as e:
+                self.audio_hung = str(e)
+                raise
+
+    def _input_device(self):
+        """Устройство PortAudio. Для --source микрофон выбирает звуковой сервер: имя источника
+        передаётся через PULSE_SOURCE / PIPEWIRE_NODE, а открывается ALSA-устройство pulse/pipewire."""
+        src = self.args.source
+        for var in ("PULSE_SOURCE", "PIPEWIRE_NODE"):
+            if src:
+                os.environ[var] = src
+            else:
+                os.environ.pop(var, None)
+        dev = device_arg(self.args.device)
+        if dev is None and src:
+            names = [d["name"] for d in self.sd.query_devices()]
+            dev = next((n for n in ("pulse", "pipewire") if n in names), None)
+        return dev
 
     def _open_stream_impl(self) -> None:
         def cb(indata, frames, t, status):
@@ -473,7 +445,7 @@ class App:
             if s is not None:
                 s.feed(indata[:, 0].copy())
 
-        dev = self.args.device
+        dev = self._input_device()
         for sr in (16000, None):
             try:
                 if sr is None:
@@ -487,14 +459,30 @@ class App:
                 log.debug("Не удалось открыть микрофон с частотой %s: %s", sr, e)
         raise RuntimeError("Не удалось открыть микрофон")
 
-    def _close_stream(self) -> None:
-        if self.stream is not None and not self.args.keep_mic_open:
-            try:
-                self.stream.stop()
-                self.stream.close()
-            except Exception:
-                pass
-            self.stream = None
+    def _close_stream(self, force: bool = False) -> None:
+        with self.stream_lock:
+            if self.stream is not None and (force or not self.args.keep_mic_open):
+                try:
+                    self.stream.stop()
+                    self.stream.close()
+                except Exception:
+                    pass
+                self.stream = None
+
+    def _reopen_mic(self) -> None:
+        """Применить новый микрофон: закрыть поток (и открыть снова, если микрофон держится открытым)."""
+        with self.stream_lock:
+            if self.session is not None:
+                self.reopen_pending = True  # идёт запись: сменим после отпускания клавиши
+                return
+            self.reopen_pending = False
+            self._close_stream(force=True)
+            if self.args.keep_mic_open:
+                try:
+                    self._open_stream()
+                except Exception as e:
+                    log.error("Микрофон: %s", e)
+                    notify(f"Ошибка микрофона: {e}")
 
     # ---------- нажатие / отпускание
     def on_press(self) -> None:
@@ -524,6 +512,8 @@ class App:
         self.session = None
         self.feedback.stop()
         self._close_stream()
+        if self.reopen_pending:
+            self._reopen_mic()
         held = time.time() - s.started
         prev = self.prev_finisher
         with self.pending_lock:
@@ -555,6 +545,146 @@ class App:
         th = threading.Thread(target=finish, daemon=True)
         self.prev_finisher = th
         th.start()
+
+    # ---------- окно настроек
+    def open_settings(self) -> None:
+        if not self.settings_busy.acquire(blocking=False):
+            return  # окно уже открыто
+        threading.Thread(target=self._settings_thread, name="settings", daemon=True).start()
+
+    def _settings_fields(self) -> list[dict]:
+        a = self.args
+        items = pulse_sources() or portaudio_inputs(self.sd)
+        kind, value = ("source", a.source) if a.source else (("device", a.device) if a.device else (None, None))
+        return [
+            mic_field(items, kind, value),
+            choice_field("key", "Клавиша записи", "--key", KEYS, a.key, "KEY_CAPSLOCK", restart=True),
+            choice_field("model", "Модель распознавания", "--model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
+                         restart=True, hint=MODEL_HINT),
+            choice_field("paste", "Вставка текста", "--paste", PASTE_LABELS, a.paste, "shift+insert"),
+            flag_field("beep", "Звуковые сигналы в начале и в конце записи", "--beep", a.beep, True,
+                       also_remove=("--no-beep",)),
+            flag_field("led", "Зажигать индикатор CapsLock во время записи", "--no-led", not a.no_led, False),
+            flag_field("space", "Ставить пробел после вставленного текста", "--no-trailing-space",
+                       a.trailing_space, False),
+            flag_field("restore", "Возвращать прежнее содержимое буфера обмена", "--no-restore-clipboard",
+                       not a.no_restore_clipboard, False),
+            flag_field("keep_mic", "Держать микрофон открытым (нет задержки в начале записи)", "--keep-mic-open",
+                       a.keep_mic_open, True, restart=True),
+            flag_field("updates", "Автоматически проверять обновления (раз в день)", "--no-update-check",
+                       a.update_check, False),
+        ]
+
+    def _settings_thread(self) -> None:
+        try:
+            fields = self._settings_fields()
+            form = {"title": "Voice Drop — настройки", "args_file": ARGS_FILE, "fields": fields}
+            try:
+                values = run_settings_form(form)
+            except Exception as e:
+                log.warning("Окно настроек не открылось (%s). Нужен пакет python3-tk; открываю файл параметров.", e)
+                notify("Окно настроек не открылось, открываю файл параметров. Подробности в логе.")
+                update_args_file(ARGS_FILE)  # создать файл, если его нет
+                subprocess.Popen(["xdg-open", ARGS_FILE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            if values is not None:
+                self.apply_settings(fields, values)
+        except Exception:
+            log.exception("Ошибка окна настроек")
+        finally:
+            self.settings_busy.release()
+
+    def apply_settings(self, fields: list[dict], values: dict) -> None:
+        add, valued, flags, changed = settings_to_args(fields, values)
+        if not changed:
+            return
+        update_args_file(ARGS_FILE, valued, flags, add)
+        log.info("Настройки сохранены (%s): %s", ", ".join(sorted(changed)), ARGS_FILE)
+        if any(f.get("restart") for f in fields if f["id"] in changed):
+            self.restart()
+            return
+        a, v = self.args, values
+        if "mic" in changed:
+            kind, _, val = v["mic"].partition(":")
+            a.device = val if kind == "device" else None
+            a.source = val if kind == "source" else None
+            self._reopen_mic()
+        if "paste" in changed:
+            a.paste = v["paste"]
+            self.paster.set_combo(a.paste)
+        a.beep = self.feedback.beep = v["beep"]
+        a.no_led = not v["led"]
+        self.feedback.led = v["led"]
+        a.trailing_space = v["space"]
+        a.no_restore_clipboard = not v["restore"]
+        self.paster.restore = v["restore"]
+        a.update_check = v["updates"]
+        notify("Настройки применены.")
+
+    # ---------- обновления
+    def _on_update_found(self, info: dict) -> None:
+        log.info("Доступна новая версия %s: %s", info["version"], info["page"])
+        self.tray.show_update(info["version"])
+        notify(f"Доступна версия {info['version']}. Установить: меню капли в трее → «Установить обновление».")
+
+    def check_updates_now(self) -> None:
+        def run():
+            try:
+                if self.updates.check() is None:
+                    notify(f"У вас последняя версия ({self.updates.current}).")
+            except Exception as e:
+                log.warning("Проверка обновлений не удалась: %s", e)
+                notify(f"Не удалось проверить обновления: {e}")
+        threading.Thread(target=run, name="update-check", daemon=True).start()
+
+    def install_update(self) -> None:
+        if not self.update_busy.acquire(blocking=False):
+            return
+        threading.Thread(target=self._install_update_thread, name="update-install", daemon=True).start()
+
+    def _install_update_thread(self) -> None:
+        try:
+            info = self.updates.found
+            if info is None:
+                return
+            if not info.get("sha256") or not shutil.which("pkexec"):
+                notify("Автоматическая установка недоступна, открываю страницу релиза.")
+                subprocess.Popen(["xdg-open", info["page"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            if not confirm_update(info):
+                return  # «Позже»
+            notify(f"Скачиваю Voice Drop {info['version']}…")
+            path = download_verified(info, CACHE_DIR)
+            log.info("Обновление скачано и проверено: %s", path)
+            notify("Устанавливаю обновление: система попросит пароль.")
+            r = subprocess.run(["pkexec", "apt-get", "install", "-y", path], capture_output=True, text=True)
+            if r.returncode != 0:
+                cancelled = r.returncode in (126, 127)  # окно пароля закрыли
+                log.warning("Установка обновления не удалась (код %s): %s", r.returncode, r.stderr.strip()[-500:])
+                notify("Установка отменена." if cancelled else "Обновление не установилось, подробности в логе.")
+                return
+            log.info("Обновление %s установлено", info["version"])
+            self.restart(via_launcher=True)
+        except Exception as e:
+            log.exception("Ошибка обновления")
+            notify(f"Обновление не удалось: {e}")
+        finally:
+            self.update_busy.release()
+
+    def restart(self, via_launcher: bool = False) -> None:
+        """Перезапуск процесса с теми же параметрами командной строки (файл параметров перечитается).
+        via_launcher: после обновления пакета — через /usr/bin/voice-drop, он обновит окружение Python."""
+        log.info("Перезапуск, чтобы применить настройки")
+        notify("Перезапускаю Voice Drop, чтобы применить настройки…")
+        prev = self.prev_finisher
+        if prev is not None:
+            prev.join(timeout=15)  # дождаться вставки последнего текста
+        self._close_stream(force=True)
+        self.feedback._set_led(False)
+        self.tray.close()
+        if via_launcher and os.access(LAUNCHER, os.X_OK):
+            os.execv(LAUNCHER, [LAUNCHER, *sys.argv[1:]])
+        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), *sys.argv[1:]])
 
     # ---------- клавиатуры
     def _scan(self, known: dict) -> None:
@@ -603,6 +733,7 @@ class App:
         if self.args.keep_mic_open:
             self._open_stream()
         self.tray.set("idle")
+        self.updates.start()
         notify(f"Готов. Держите {self.args.key.replace('KEY_', '')} и говорите.")
         log.info("Готов. Держите %s и говорите.", self.args.key)
         last_scan = time.time()
@@ -631,30 +762,6 @@ class App:
                 last_scan = time.time()
 
 
-# ======================================================================== режим проверки на файле
-def test_file(args) -> None:
-    import wave
-
-    with wave.open(args.test_file) as w:
-        sr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
-        raw = w.readframes(w.getnframes())
-    if sw != 2:
-        raise SystemExit("Нужен WAV 16 бит")
-    x = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-    if ch > 1:
-        x = x.reshape(-1, ch).mean(axis=1)
-    rec = Recognizer(args.model, args.quantization, dry=args.dry_asr)
-    s = Session(rec, sr)
-    step = int(sr * 0.05)
-    t0 = time.time()
-    for i in range(0, len(x), step):  # имитируем поток в реальном времени (ускоренно)
-        s.feed(x[i:i + step])
-        time.sleep(0.05 / args.speed)
-    t1 = time.time()
-    text = s.finish()
-    print(f"\nРезультат (после «отпускания» ждали {time.time() - t1:.2f} с, всего {time.time() - t0:.1f} с):\n{text}")
-
-
 # ======================================================================== main
 def main() -> None:
     p = argparse.ArgumentParser(description="Voice Drop — голосовой ввод по удержанию CapsLock (GigaAM-v3 от Сбера)")
@@ -665,7 +772,10 @@ def main() -> None:
     p.add_argument("--quantization", default=None, help="напр. int8 (если есть в репозитории модели)")
     p.add_argument("--paste", default="shift+insert", choices=sorted(PASTE_COMBOS),
                    help="комбинация вставки (по умолчанию shift+insert — работает и в терминалах)")
-    p.add_argument("--device", default=None, help="микрофон (номер или имя, см. --list-devices)")
+    p.add_argument("--device", default=None, help="микрофон PortAudio (номер или имя, см. --list-devices)")
+    p.add_argument("--source", default=None,
+                   help="микрофон PipeWire/PulseAudio: имя источника (pactl list sources short); "
+                        "удобнее выбрать в «Настройках» в трее")
     p.add_argument("--list-devices", action="store_true", help="показать аудиоустройства и выйти")
     p.add_argument("--keep-mic-open", action="store_true",
                    help="держать микрофон открытым постоянно (без задержки на старте записи)")
@@ -676,13 +786,15 @@ def main() -> None:
     p.add_argument("--no-beep", action="store_false", dest="beep", help=argparse.SUPPRESS)  # прежний параметр
     p.add_argument("--no-led", action="store_true", help="не зажигать индикатор CapsLock во время записи")
     p.add_argument("--no-tray", action="store_true", help="без значка в трее")
+    p.add_argument("--no-update-check", dest="update_check", action="store_false",
+                   help=f"не проверять обновления ({RELEASES_PAGE})")
     p.add_argument("--audio-timeout", type=float, default=15.0,
                    help="сколько секунд ждать звуковую подсистему, прежде чем сообщить о зависании (15)")
     p.add_argument("--test-file", help="проверить распознавание на WAV-файле и выйти")
     p.add_argument("--speed", type=float, default=4.0, help=argparse.SUPPRESS)
     p.add_argument("--dry-asr", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-v", "--verbose", action="store_true")
-    args = p.parse_args()
+    args = p.parse_args(read_args_file(ARGS_FILE) + sys.argv[1:])
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
@@ -695,7 +807,7 @@ def main() -> None:
             os._exit(2)
         return
     if args.test_file:
-        test_file(args)
+        run_test_file(args)
         return
 
     state: dict = {}
@@ -728,6 +840,9 @@ def main() -> None:
             time.sleep(3)
         tray.close()
         raise
+    tray.on_settings = state["app"].open_settings
+    tray.on_check_update = state["app"].check_updates_now
+    tray.on_install_update = state["app"].install_update
     state["app"].run()
 
 

@@ -1,5 +1,6 @@
 ﻿; Установщик Voice Drop для Windows (Inno Setup 6.3+).
-; Сборка: build-installer.bat  или  iscc /DAppVersion=1.2.0 voice-drop.iss  → ..\..\dist\VoiceDrop-Setup-1.2.0.exe
+; Сборка: build-installer.bat  или  iscc voice-drop.iss  → ..\..\dist\VoiceDrop-Setup-<версия>.exe
+; Версия берётся из файла VERSION в корне проекта (или /DAppVersion=...).
 ;
 ; Ставится без прав администратора. Копирует файлы в %LOCALAPPDATA%\Programs\Voice Drop,
 ; затем скрыто (без окна консоли) запускает install.ps1 -ProgressFile, который ставит Python
@@ -7,7 +8,13 @@
 ; (~1 ГБ) и создаёт ярлыки. Ход работы показывается полосой прогресса мастера установки.
 
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define VerFile FileOpen(AddBackslash(SourcePath) + "..\..\VERSION")
+  #if !VerFile
+    #error Не найден файл VERSION в корне проекта
+  #endif
+  #define AppVersion Trim(FileRead(VerFile))
+  #expr FileClose(VerFile)
+  #undef VerFile
 #endif
 #define AppName "Voice Drop"
 
@@ -51,6 +58,11 @@ Type: filesandordirs; Name: "{localappdata}\Programs\LazyDictor"
 [Files]
 Source: "..\voice_drop_win.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\fetch_model.py";    DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\core\voice_drop_core.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\core\voice_drop_settings.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\VERSION";            DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\requirements\windows.lock"; DestDir: "{app}\requirements"; Flags: ignoreversion
+Source: "..\..\requirements\windows.in";   DestDir: "{app}\requirements"; Flags: ignoreversion
 Source: "..\install.ps1";       DestDir: "{app}"; Flags: ignoreversion
 Source: "..\uninstall.ps1";     DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md";         DestDir: "{app}"; Flags: ignoreversion
@@ -60,7 +72,8 @@ Source: "voice-drop.ico";       DestDir: "{app}"; Flags: ignoreversion
 Filename: "{localappdata}\voice-drop\venv\Scripts\pythonw.exe"; \
   Parameters: """{localappdata}\voice-drop\voice_drop_win.py"""; \
   WorkingDir: "{localappdata}\voice-drop"; Description: "Запустить Voice Drop"; \
-  Flags: postinstall nowait skipifsilent; Check: SetupOk
+  Flags: postinstall nowait; Check: SetupOk
+; без skipifsilent: при обновлении из программы (VoiceDrop-Setup-*.exe /SILENT) она запустится снова
 
 [UninstallRun]
 Filename: "powershell.exe"; \

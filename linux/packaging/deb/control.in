@@ -5,8 +5,9 @@ Priority: optional
 Architecture: all
 Maintainer: @MAINTAINER@
 Depends: python3 (>= 3.10), python3-venv, python3-dev, gcc, libportaudio2, xclip, wl-clipboard,
- libnotify-bin, xdg-utils, util-linux, python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1
-Recommends: wireplumber
+ libnotify-bin, xdg-utils, util-linux, python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1,
+ python3-tk
+Recommends: wireplumber, pulseaudio-utils, pkexec | policykit-1
 Conflicts: lazydictor
 Replaces: lazydictor
 Installed-Size: @SIZE@
