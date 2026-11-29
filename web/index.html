@@ -105,10 +105,7 @@ a { color: inherit; }
   background: radial-gradient(600px 360px at 72% 30%, rgba(79,179,255,.22), transparent 70%),
               radial-gradient(500px 300px at 20% 10%, rgba(31,95,214,.20), transparent 70%); }
 .hero .wrap { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; align-items: center; }
-.eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
-  border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; }
-.eyebrow b { color: var(--accent); font-weight: 600; }
-h1 { font-size: clamp(36px, 5vw, 58px); line-height: 1.04; letter-spacing: -.035em; margin: 18px 0 18px; font-weight: 800; }
+h1 { font-size: clamp(36px, 5vw, 58px); line-height: 1.04; letter-spacing: -.035em; margin: 0 0 18px; font-weight: 800; }
 h1 .g { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .lead { font-size: clamp(17px, 1.6vw, 19px); color: var(--muted); max-width: 34em; margin: 0 0 30px; }
 .lead kbd, .k { font: 600 .82em/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: .28em .5em;
@@ -252,7 +249,6 @@ footer a { color: var(--muted); }
 <section class="hero">
   <div class="wrap">
     <div>
-      <span class="eyebrow"><b>Новое</b> версия @VERSION@ для Windows и Linux</span>
       <h1>Говорите.<br><span class="g">Текст появится сам.</span></h1>
       <p class="lead">Держите <kbd>CapsLock</kbd>, говорите, отпустите. Voice Drop распознаёт русскую речь
         прямо на вашем компьютере и вставляет текст туда, где стоит курсор, в любой программе.</p>

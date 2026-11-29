@@ -21,7 +21,6 @@
     ["Включить тёмную тему", "Switch to dark theme"],
     ["Включить светлую тему", "Switch to light theme"],
 
-    ["<b>Новое</b> версия @VERSION@ для Windows и Linux", "<b>New</b> version @VERSION@ for Windows and Linux"],
     ["Говорите.<br><span class=\"g\">Текст появится сам.</span>", "Speak.<br><span class=\"g\">The text appears by itself.</span>"],
     ["Держите <kbd>CapsLock</kbd>, говорите, отпустите. Voice Drop распознаёт русскую речь прямо на вашем компьютере и вставляет текст туда, где стоит курсор, в любой программе.",
      "Hold <kbd>CapsLock</kbd>, speak, release. Voice Drop recognizes Russian speech right on your computer and inserts the text wherever the cursor is, in any app."],
