@@ -153,7 +153,7 @@ jobs:
       - name: Сборка лендинга
         run: |
           v="$(cat VERSION)"
-          DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v$v" ./build.sh site
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}" DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v$v" ./build.sh site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -58,6 +58,14 @@ def open_path(path: str) -> None:
     subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+# Трей работает на системном python3 и не импортирует общий модуль: ссылка совпадает с SITE_URL в voice_drop_core.
+SITE_URL = "https://aleksandr-igevskii.github.io/voice-drop/"
+
+
+def open_url(url: str) -> None:
+    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def main() -> None:
     try:
         import gi
@@ -92,6 +100,7 @@ def main() -> None:
     menu.append(update_item)
     for label, cb in (("Настройки…", lambda *_: out("settings")),
                       ("Проверить обновления", lambda *_: out("check-update")),
+                      ("Сайт программы", lambda *_: open_url(SITE_URL)),
                       ("Открыть лог", lambda *_: open_path(log_path)),
                       ("Выход", lambda *_: out("quit"))):
         item = Gtk.MenuItem(label=label)

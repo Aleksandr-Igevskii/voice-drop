@@ -432,6 +432,7 @@ def run_settings_form(form: dict, python: str | None = None) -> dict | None:
 # ======================================================================== обновления
 UPDATE_REPO = "Aleksandr-Igevskii/voice-drop"
 RELEASES_PAGE = f"https://github.com/{UPDATE_REPO}/releases/latest"
+SITE_URL = "https://aleksandr-igevskii.github.io/voice-drop/"  # лендинг на GitHub Pages
 LATEST_API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
 UPDATE_INTERVAL_S = 24 * 3600
 UPDATE_FIRST_DELAY_S = 90

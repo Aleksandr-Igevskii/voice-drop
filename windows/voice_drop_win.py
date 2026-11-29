@@ -53,6 +53,7 @@ from voice_drop_core import (  # noqa: E402
     portaudio_inputs,
     read_args_file,
     refresh_portaudio,
+    SITE_URL,
     run_settings_form,
     run_test_file,
     run_with_timeout,
@@ -443,6 +444,7 @@ class Tray:
                              lambda icon, item: on_install_update(), visible=lambda item: bool(self.update_version)),
             pystray.MenuItem("Настройки…", lambda icon, item: on_settings()),
             pystray.MenuItem("Проверить обновления", lambda icon, item: on_check_update()),
+            pystray.MenuItem("Сайт программы", lambda: os.startfile(SITE_URL)),
             pystray.MenuItem("Открыть лог", lambda: os.startfile(LOG_FILE)),
             pystray.MenuItem("Выход", lambda icon, item: on_exit()),
         )
@@ -612,7 +614,7 @@ class App:
     def _settings_thread(self):
         try:
             fields = self._settings_fields()
-            form = {"title": "Voice Drop — настройки", "args_file": ARGS_FILE, "fields": fields}
+            form = {"title": "Voice Drop — настройки", "args_file": ARGS_FILE, "site_url": SITE_URL, "fields": fields}
             try:
                 values = run_settings_form(form)
             except Exception as e:

@@ -6,6 +6,7 @@
 
     {"title": "...", "args_file": "путь к файлу параметров",
      "ok_label": "Сохранить", "cancel_label": "Отмена",   (необязательно)
+     "site_url": "https://…",                              (необязательно: ссылка «Сайт программы»)
      "fields": [{"id": "notes", "type": "text", "label": "Что нового", "value": "многострочный текст"},
                 {"id": "mic", "type": "choice", "label": "Микрофон",
                  "options": [["", "Системный по умолчанию"], ["source:usb", "USB Mic"]],
@@ -51,6 +52,7 @@ def normalize(form: dict) -> dict:
             continue
         fields.append(f)
     return {"title": form.get("title") or "Voice Drop — настройки", "args_file": form.get("args_file"),
+            "site_url": form.get("site_url"),
             "ok_label": form.get("ok_label") or "Сохранить", "cancel_label": form.get("cancel_label") or "Отмена",
             "fields": fields}
 
@@ -69,6 +71,13 @@ def value_to_label(field: dict, value: str) -> str:
     return field["options"][0][1]
 
 
+def open_url(url: str) -> None:
+    if sys.platform == "win32":
+        os.startfile(url)  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def open_file(path: str) -> None:
     if not os.path.exists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -77,6 +86,19 @@ def open_file(path: str) -> None:
         os.startfile(path)  # type: ignore[attr-defined]
     else:
         subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice-drop.ico")
+
+
+def set_icon(root) -> None:
+    """Капля в заголовке окна вместо пёрышка Tk (на Windows значок лежит рядом со скриптом)."""
+    if sys.platform != "win32" or not os.path.exists(ICON):
+        return
+    try:
+        root.iconbitmap(default=ICON)
+    except Exception:
+        pass  # без значка окно всё равно работает
 
 
 def run(form: dict) -> dict | None:
@@ -88,6 +110,7 @@ def run(form: dict) -> dict | None:
     root = tk.Tk()
     root.title(form["title"])
     root.resizable(False, False)
+    set_icon(root)
     try:
         ttk.Style().theme_use("vista" if sys.platform == "win32" else "clam")
     except tk.TclError:
@@ -157,13 +180,18 @@ def run(form: dict) -> dict | None:
 
     buttons = ttk.Frame(frame)
     buttons.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(14, 0))
-    buttons.columnconfigure(0, weight=1)
+    buttons.columnconfigure(1, weight=1)
     if form.get("args_file"):
         ttk.Button(buttons, text="Файл параметров…",
                    command=lambda: open_file(form["args_file"])).grid(row=0, column=0, sticky="w")
-    ttk.Button(buttons, text=form["cancel_label"], command=cancel).grid(row=0, column=1, padx=(0, 8))
+    if form.get("site_url"):
+        link = ttk.Label(buttons, text="Сайт программы", foreground="#1a63c9", cursor="hand2",
+                         font=("TkDefaultFont", 10, "underline"))
+        link.grid(row=0, column=1, sticky="w", padx=(12 if form.get("args_file") else 0, 12))
+        link.bind("<Button-1>", lambda _e: open_url(form["site_url"]))
+    ttk.Button(buttons, text=form["cancel_label"], command=cancel).grid(row=0, column=2, padx=(0, 8))
     ok = ttk.Button(buttons, text=form["ok_label"], command=save)
-    ok.grid(row=0, column=2)
+    ok.grid(row=0, column=3)
 
     root.bind("<Escape>", cancel)
     root.bind("<Return>", save)

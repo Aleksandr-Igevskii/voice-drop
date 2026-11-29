@@ -72,9 +72,10 @@ build_exe() {
 
 build_site() {
   local S="$DIST/site"
-  local url="${DOWNLOAD_URL:-https://github.com/Aleksandr-Igevskii/voice-drop/releases/download/v$VERSION}"
+  local repo="${REPO_URL:-https://github.com/Aleksandr-Igevskii/voice-drop}"
+  local url="${DOWNLOAD_URL:-$repo/releases/download/v$VERSION}"
   rm -rf "$S"; mkdir -p "$S"
-  sed -e "s|@VERSION@|$VERSION|g" -e "s|@DOWNLOADS@|$url|g" "$ROOT/web/index.html" > "$S/index.html"
+  sed -e "s|@VERSION@|$VERSION|g" -e "s|@DOWNLOADS@|$url|g" -e "s|@REPO@|$repo|g" "$ROOT/web/index.html" > "$S/index.html"
   install -m 0644 "$ROOT/web/favicon.png" "$ROOT/docs/logo.svg" "$ROOT/docs/logo.png" "$S/"
   touch "$S/.nojekyll"
   echo "  $S (ссылки на скачивание: $url)"
