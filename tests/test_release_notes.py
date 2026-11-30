@@ -40,11 +40,36 @@ def test_section_missing_or_in_comment():
     assert release_notes.changelog_section(CHANGELOG, "1.0.0") == ("", "")
 
 
-def _cli(tmp_path, *args):
+def _cli(tmp_path, *args, en=None):
     p = tmp_path / "CHANGELOG.md"
     p.write_text(CHANGELOG, encoding="utf-8")
+    pe = tmp_path / "CHANGELOG.en.md"
+    if en is not None:
+        pe.write_text(en, encoding="utf-8")
     return subprocess.run([sys.executable, os.path.join(ROOT, "tools", "release_notes.py"), *args,
-                           "--changelog", str(p)], capture_output=True, text=True)
+                           "--changelog", str(p), "--changelog-en", str(pe)], capture_output=True, text=True)
+
+
+def test_cli_appends_english_section(tmp_path):
+    out = _cli(tmp_path, "1.5.0", en="# Changelog\n\n## [1.5.0] — 2026-01-02\n\n- fixed `something`\n")
+    assert out.returncode == 0
+    assert out.stdout == "- исправлено `что-то`\n\n## English\n\n- fixed `something`\n"
+    assert core.notes_for_lang(out.stdout, "ru") == "- исправлено `что-то`"
+    assert core.notes_for_lang(out.stdout, "en") == "- fixed `something`"
+    (tmp_path / "plain").mkdir()
+    no_en = _cli(tmp_path / "plain", "1.5.0")
+    assert no_en.stdout == "- исправлено `что-то`\n" and "английском интерфейсе" in no_en.stderr
+
+
+def test_notes_for_lang_without_marker():
+    assert core.notes_for_lang("### Новое\n- пункт", "en") == "### Новое\n- пункт"
+    assert core.notes_for_lang("", "en") == ""
+
+
+def test_real_english_changelog_has_current_version():
+    version = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
+    with open(os.path.join(ROOT, "CHANGELOG.en.md"), encoding="utf-8") as f:
+        assert release_notes.changelog_section(f.read(), version)[1]
 
 
 def test_cli_release_rules(tmp_path):

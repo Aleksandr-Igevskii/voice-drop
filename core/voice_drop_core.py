@@ -250,13 +250,32 @@ CONFIG_HEADER = """\
 """
 
 
+def _yaml_loader():
+    """SafeLoader, у которого логические значения — только true / false (как в YAML 1.2).
+    Иначе YAML 1.1 читает no, off, on, yes как false / true: «key: off» превратился бы в false."""
+    import re
+
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    bool_tag = "tag:yaml.org,2002:bool"
+    Loader.yaml_implicit_resolvers = {
+        ch: [r for r in resolvers if r[0] != bool_tag]
+        for ch, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+    }
+    Loader.add_implicit_resolver(bool_tag, re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
+    return Loader
+
+
 def load_config(path: str) -> tuple[dict, list[str]]:
     """Читает config.yaml: (настройки, предупреждения). Нет файла — пустые настройки."""
     import yaml
 
     try:
         with open(path, encoding="utf-8-sig") as f:
-            data = yaml.safe_load(f)
+            data = yaml.load(f, Loader=_yaml_loader())  # noqa: S506 — загрузчик на основе SafeLoader
     except FileNotFoundError:
         return {}, []
     except (OSError, yaml.YAMLError) as e:
@@ -402,13 +421,16 @@ def migrate_args_file(old_path: str, new_path: str, parser, posix: bool = True) 
         return None
     tokens = read_args_file(old_path, posix)
     try:
-        args = parser.parse_args(tokens)
+        args, unknown = parser.parse_known_args(tokens)  # устаревшие опции не должны стоить всех настроек
     except SystemExit:
         return f"{old_path}: не удалось разобрать старые параметры, перенос пропущен"
     cfg = config_from_args(args, parser.parse_args([]))
     save_config(new_path, cfg, parser)
     os.replace(old_path, old_path + ".old")
-    return f"Настройки перенесены из {old_path} в {new_path}"
+    msg = f"Настройки перенесены из {old_path} в {new_path}"
+    if unknown:
+        msg += f" (пропущены неизвестные параметры: {' '.join(unknown)})"
+    return msg
 
 
 # ======================================================================== выбор микрофона
@@ -515,15 +537,15 @@ def run_settings_form(form: dict, python: str | None = None) -> dict | None:
     import json
     import subprocess
 
-    form = {"lang": get_lang(), **form}
+    form = {"lang": get_lang(), "parent_pid": os.getpid(), **form}
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
     r = subprocess.run([python or sys.executable, SETTINGS_SCRIPT], input=json.dumps(form, ensure_ascii=False),
                        capture_output=True, text=True, encoding="utf-8", env=env, **kw)
     if r.returncode == 0:
         return json.loads(r.stdout)["values"]
-    if r.returncode == 1 and not r.stderr.strip():
-        return None
+    if (r.returncode == 1 and not r.stderr.strip()) or r.returncode < 0:
+        return None  # «Отмена», закрытие окна или процесс окна завершён сигналом — считаем отменой
     raise RuntimeError((r.stderr.strip().splitlines() or [f"код {r.returncode}"])[-1])
 
 
@@ -616,6 +638,24 @@ def download_verified(info: dict, dest_dir: str, fetch=None) -> str:
     return path
 
 
+# Заголовок, после которого в описании релиза идёт английский текст (см. tools/release_notes.py).
+# Обычный заголовок, а не служебная метка: версии до 1.5.1 не делят текст и покажут его как раздел «English».
+NOTES_EN_MARKER = "## English"
+
+
+def notes_for_lang(md: str, lang: str | None = None) -> str:
+    """Часть описания релиза на языке интерфейса: русский текст до строки NOTES_EN_MARKER
+    или английский после неё. Без такой строки (старые релизы) — весь текст."""
+    import re
+
+    parts = re.split(rf"(?m)^{re.escape(NOTES_EN_MARKER)}[ \t]*$", md or "", maxsplit=1)
+    if len(parts) == 1:
+        return (md or "").strip()
+    ru = parts[0].rstrip().removesuffix("---").rstrip()
+    en = parts[1].strip()
+    return en if (lang or get_lang()) == "en" and en else ru
+
+
 def notes_headings(md: str) -> list[str]:
     """Заголовки разделов описания релиза («Новое», «Исправлено»…), чтобы выделить их в окне."""
     import re
@@ -655,11 +695,12 @@ def confirm_update(info: dict) -> bool:
     """Окно «Что нового в версии X» с кнопками «Установить» / «Позже». Если окно не открылось
     (нет tkinter), считаем, что пользователь согласен: он сам выбрал «Установить обновление»."""
     v = info["version"]
+    notes = notes_for_lang(info.get("notes") or "")
     form = {"title": tr("Обновление Voice Drop до версии {v}", v=v), "ok_label": tr("Установить"),
             "cancel_label": tr("Позже"),
             "fields": [{"id": "notes", "type": "text", "label": tr("Что нового в версии {v}", v=v),
-                        "value": notes_to_text(info.get("notes") or "") or tr("Описание версии не опубликовано."),
-                        "bold_lines": notes_headings(info.get("notes") or "")}]}
+                        "value": notes_to_text(notes) or tr("Описание версии не опубликовано."),
+                        "bold_lines": notes_headings(notes)}]}
     try:
         return run_settings_form(form) is not None
     except Exception as e:  # noqa: BLE001

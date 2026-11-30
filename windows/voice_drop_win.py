@@ -629,7 +629,10 @@ class App:
                 log.warning("Окно настроек не открылось (%s), открываю файл настроек", e)
                 if not os.path.exists(CONFIG_FILE):
                     save_config(CONFIG_FILE, {}, build_parser())
-                os.startfile(CONFIG_FILE)
+                try:
+                    os.startfile(CONFIG_FILE)
+                except OSError:  # у .yaml нет программы для открытия
+                    subprocess.Popen(["notepad.exe", CONFIG_FILE])
                 return
             if values is not None:
                 self.apply_settings(fields, values)

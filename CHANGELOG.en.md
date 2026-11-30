@@ -1,0 +1,77 @@
+# Changelog
+
+What’s new in each version of Voice Drop. The Russian [CHANGELOG.md](CHANGELOG.md) is the main one; this file
+holds the same sections in English. The app shows the English section in the “What’s new” window when the
+interface language is English, and the GitHub release page shows both.
+
+## [1.5.1] — 2026-11-30
+
+### Fixed
+
+- Moving settings from the old `args` / `args.txt` file no longer fails because of a single obsolete
+  parameter: unknown parameters are skipped and the rest of the settings are moved.
+- Windows: the “Settings file…” button opens `config.yaml` in Notepad if no program is associated with `.yaml`.
+- With the English interface, the “What’s new” window shows the release notes in English.
+- In `config.yaml` the words `no`, `off`, `on`, `yes` are no longer turned into `false` / `true`:
+  only `true` and `false` are booleans.
+- The settings window closes by itself if the app quit while it was open.
+- If the “What’s new” window is killed, the update is no longer installed: this counts as “Later”.
+
+## [1.5.0] — 2026-11-29
+
+### New
+
+- **Settings in YAML.** Settings are stored in a readable `config.yaml` file (“key: value”):
+  `~/.config/voice-drop/config.yaml` on Linux, `%APPDATA%\voice-drop\config.yaml` on Windows.
+  The top of the file lists all keys and their defaults. The old `args` / `args.txt` file is moved over
+  automatically on the first launch.
+- The top of the drop menu shows the app version, for example “Voice Drop 1.5.0”.
+- The status line in the menu is shorter: “Hold CapsLock and speak”, without the app name.
+- “Check for updates”: if a new version is out, the “What’s new” window with “Install” and “Later” opens right away.
+
+## [1.4.0] — 2026-11-29
+
+### New
+
+- **English interface.** The settings window has a new “Interface language” option: Russian (default)
+  or English. The drop menu, notifications, settings window and update window use the chosen language.
+
+## [1.3.0] — 2026-11-29
+
+### New
+
+- **Settings window.** Drop menu in the tray → “Settings…”: microphone, record key, recognition model,
+  paste method and other options, no more editing a file by hand.
+- **Website link** in the drop menu and the settings window.
+- **Microphone choice.** On Linux the list comes from PipeWire/PulseAudio, with readable device names.
+- **Updates.** Once a day the app checks for a new version, shows what’s new and installs it from the drop menu
+  (“Install update”). The downloaded file is verified by SHA256. The check can be turned off in the settings.
+- **Windows: protection against hung audio.** If the driver or microphone stops responding, the app no longer
+  hangs; it shows a crossed-out drop and a hint in the log.
+- **Windows: clipboard privacy.** Dictated text doesn’t go into the clipboard history (Win+V) or cloud sync.
+
+### Fixed
+
+- A copied image no longer disappears from the clipboard after dictation.
+- A microphone with a space in its name can be set: `--device "USB Mic"`.
+- Linux: new dependencies are installed automatically after a package update.
+- Long dictation on a slow computer is no longer recognized in chunks of 40 seconds or more:
+  segments are at most 20 seconds, so recognition is more accurate.
+- Windows: the icon could get stuck in the “recognizing” state after a series of short presses.
+
+### Security
+
+- Python libraries are installed strictly at pinned versions with hash checks. If a file doesn’t match,
+  installation stops.
+- Windows: the downloaded Python installer is verified by SHA256.
+
+## [1.2.0] — 2026-11-28
+
+The first version in this changelog.
+
+- Push-to-talk dictation with CapsLock: Russian speech is recognized locally by the GigaAM-v3 model,
+  with punctuation, and inserted wherever the cursor is, in any app.
+- On-the-fly recognition: speech is split into phrases at pauses and recognized while you talk.
+- A drop icon in the tray shows the state: loading, ready, recording, recognizing.
+- Windows 10/11: the `VoiceDrop-Setup-1.2.0.exe` installer, no administrator rights needed.
+- Linux (Ubuntu/Kubuntu 24.04+, KDE Plasma, X11 and Wayland): the `voice-drop_1.2.0_all.deb` package.

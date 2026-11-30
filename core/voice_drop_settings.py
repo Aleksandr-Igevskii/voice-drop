@@ -56,7 +56,7 @@ def normalize(form: dict) -> dict:
             continue
         fields.append(f)
     return {"title": form.get("title") or tr("Voice Drop — настройки"), "config_file": form.get("config_file"),
-            "site_url": form.get("site_url"),
+            "site_url": form.get("site_url"), "parent_pid": form.get("parent_pid"),
             "ok_label": form.get("ok_label") or tr("Сохранить"),
             "cancel_label": form.get("cancel_label") or tr("Отмена"),
             "fields": fields}
@@ -88,7 +88,10 @@ def open_file(path: str) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, "a", encoding="utf-8").close()
     if sys.platform == "win32":
-        os.startfile(path)  # type: ignore[attr-defined]
+        try:
+            os.startfile(path)  # type: ignore[attr-defined]
+        except OSError:  # у .yaml в чистой Windows нет программы для открытия
+            subprocess.Popen(["notepad.exe", path])
     else:
         subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -104,6 +107,25 @@ def set_icon(root) -> None:
         root.iconbitmap(default=ICON)
     except Exception:
         pass  # без значка окно всё равно работает
+
+
+def parent_alive(pid: int | None) -> bool:
+    """Жива ли программа, открывшая окно. Если она завершилась, сохранять настройки уже некуда."""
+    if not pid:
+        return True
+    if sys.platform != "win32":
+        return os.getppid() == pid  # после смерти родителя процесс переходит к init / subreaper
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    h = kernel32.OpenProcess(0x00100000, False, int(pid))  # SYNCHRONIZE
+    if not h:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(ctypes.c_void_p(h), 0) != 0  # 0 — процесс завершился
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(h))
 
 
 def run(form: dict) -> dict | None:
@@ -208,6 +230,14 @@ def run(form: dict) -> dict | None:
     root.attributes("-topmost", True)
     root.after(300, lambda: root.attributes("-topmost", False))
     ok.focus_set()
+
+    def watch_parent():
+        if parent_alive(form.get("parent_pid")):
+            root.after(1000, watch_parent)
+        else:
+            cancel()
+
+    root.after(1000, watch_parent)
     root.mainloop()
     return result.get("values")
 

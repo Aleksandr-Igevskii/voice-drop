@@ -42,7 +42,7 @@ build_deb() {
   install -m 0644 "$LIN/data/voice-drop.desktop" "$P/usr/share/applications/voice-drop.desktop"
   install -D -m 0644 "$LIN/data/voice-drop.svg" "$P/usr/share/icons/hicolor/scalable/apps/voice-drop.svg"
   install -m 0644 "$LIN/README.md" "$LIN/README.en.md" "$P/usr/share/doc/voice-drop/"
-  install -m 0644 "$ROOT/CHANGELOG.md" "$P/usr/share/doc/voice-drop/CHANGELOG.md"
+  install -m 0644 "$ROOT/CHANGELOG.md" "$ROOT/CHANGELOG.en.md" "$P/usr/share/doc/voice-drop/"
   install -m 0644 "$LIN/packaging/deb/copyright" "$P/usr/share/doc/voice-drop/copyright"
   install -m 0755 "$LIN/packaging/deb"/{postinst,postrm} "$P/DEBIAN/"
   echo /etc/xdg/autostart/voice-drop.desktop > "$P/DEBIAN/conffiles"

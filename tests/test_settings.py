@@ -77,6 +77,43 @@ def test_migrate_old_args_file(tmp_path):
     assert core.migrate_args_file(str(old), new, _parser()) is None  # второй раз ничего не делает
 
 
+def test_migrate_skips_unknown_options(tmp_path):
+    old = tmp_path / "args"
+    old.write_text("--beep --key KEY_F12\n--old-removed-flag\n", encoding="utf-8")
+    new = str(tmp_path / "config.yaml")
+    msg = core.migrate_args_file(str(old), new, _parser())
+    assert "--old-removed-flag" in msg
+    assert core.load_config(new)[0] == {"key": "KEY_F12", "beep": True}
+
+
+def test_config_only_true_false_are_booleans(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("key: off\ndevice: no\nbeep: true\nled: False\n", encoding="utf-8")
+    cfg, _ = core.load_config(str(path))
+    assert cfg == {"key": "off", "device": "no", "beep": True, "led": False}
+    core.save_config(str(path), {"key": "off"}, _parser())  # и записывается так, чтобы прочитаться строкой
+    assert core.load_config(str(path))[0] == {"key": "off"}
+
+
+def test_settings_window_watches_parent(monkeypatch):
+    import os
+    assert ui.parent_alive(None)
+    assert ui.parent_alive(os.getppid())
+    assert not ui.parent_alive(os.getppid() + 100000)
+
+
+def test_run_settings_form_passes_parent_pid(monkeypatch):
+    import os
+    seen = {}
+
+    def fake_run(cmd, input, **kw):
+        seen.update(json.loads(input))
+        return types.SimpleNamespace(returncode=1, stdout="", stderr="")
+    monkeypatch.setattr("subprocess.run", fake_run)
+    assert core.run_settings_form({"fields": []}) is None
+    assert seen["parent_pid"] == os.getpid() and seen["lang"] in ("ru", "en")
+
+
 def test_migrate_windows_args_and_unparsable(tmp_path):
     old = tmp_path / "args.txt"
     old.write_text('\ufeff--device "Mic (USB), MME"\n--no-trailing-space\n', encoding="utf-8")
@@ -406,3 +443,9 @@ def test_linux_manual_check_latest(vd, tmp_path, monkeypatch):
     monkeypatch.setattr(vd.threading, "Thread", lambda target, **kw: types.SimpleNamespace(start=target))
     app.check_updates_now()
     assert installs == [] and msgs == ["У вас последняя версия (1.3.0)."]
+
+
+def test_settings_form_killed_counts_as_cancel(monkeypatch):
+    monkeypatch.setattr("subprocess.run", lambda cmd, **kw: types.SimpleNamespace(returncode=-15, stdout="", stderr=""))
+    assert core.run_settings_form({"fields": []}) is None
+    assert core.confirm_update({"version": "9.9.9", "notes": ""}) is False
