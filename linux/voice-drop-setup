@@ -63,8 +63,9 @@ if [[ -d "$OLD_DATA" || -d "$OLD_CONF" || -f "$HOME/.config/autostart/lazydictor
   say "Переношу настройки со старой версии (LazyDictor)"
   pkill -f "lazydictor/lazydictor.py" 2>/dev/null || true
   mkdir -p "$CONF_DIR" "$(dirname "$VENV")"
-  if [[ -f "$OLD_CONF/args" && ! -f "$CONF_DIR/args" ]]; then
-    cp "$OLD_CONF/args" "$CONF_DIR/args" && echo "  Настройки: $CONF_DIR/args"
+  # старые параметры кладём как args: при запуске Voice Drop сам перенесёт их в config.yaml
+  if [[ -f "$OLD_CONF/args" && ! -f "$CONF_DIR/args" && ! -f "$CONF_DIR/config.yaml" ]]; then
+    cp "$OLD_CONF/args" "$CONF_DIR/args" && echo "  Настройки перенесены, программа запишет их в $CONF_DIR/config.yaml"
   fi
   if [[ -x "$OLD_DATA/venv/bin/python" && ! -e "$VENV" ]]; then
     mv "$OLD_DATA/venv" "$VENV" && echo "  Окружение Python перенесено в $VENV"
@@ -101,14 +102,8 @@ if ! "$VENV/bin/python" -m pip install -q --require-hashes -r "$REQ_DIR/linux.lo
 fi
 rm -f "$PIP_LOG"
 
-[[ -f "$CONF_DIR/args" ]] || cat > "$CONF_DIR/args" <<'EOF'
-# Параметры Voice Drop, по одному или несколько на строке. Примеры:
-# --paste ctrl+v
-# --beep
-# --no-tray
-# --key KEY_RIGHTCTRL
-# --model gigaam-v3-e2e-ctc
-EOF
+# Файл настроек ~/.config/voice-drop/config.yaml создаёт сама программа при первом запуске
+# (с подсказкой по всем ключам); здесь его не трогаем.
 
 # ------------------------------------------------------------------ 2. CapsLock
 NEED_RELOGIN=0
@@ -121,7 +116,7 @@ if [[ $DO_CAPS -eq 1 ]]; then
     if [[ ",$OPTS," == *",grp:caps_toggle,"* || ",$OPTS," == *"caps_switch"* ]]; then
       warn "CapsLock у вас переключает раскладку ($OPTS)."
       warn "Опцию не меняю. Либо смените переключение раскладки, либо задайте другую клавишу:"
-      warn "  echo '--key KEY_RIGHTCTRL' >> $CONF_DIR/args"
+      warn "  в окне «Настройки…» (меню капли) или строкой «key: KEY_RIGHTCTRL» в $CONF_DIR/config.yaml"
     elif [[ ",$OPTS," == *",caps:none,"* ]]; then
       echo "  Уже настроено: $OPTS"
     else

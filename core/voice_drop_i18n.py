@@ -91,6 +91,7 @@ EN: dict[str, str] = {
     "Сохранить": "Save",
     "Отмена": "Cancel",
     "Файл настроек…": "Settings file…",
+    "Версия {v}": "Version {v}",
     "* программа перезапустится, чтобы применить": "* the program will restart to apply",
     "{v} (не найден)": "{v} (not found)",
     "Язык интерфейса": "Interface language",

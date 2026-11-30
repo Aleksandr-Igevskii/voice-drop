@@ -7,6 +7,7 @@
     {"title": "...", "config_file": "путь к config.yaml (кнопка «Файл настроек…»)",
      "ok_label": "Сохранить", "cancel_label": "Отмена",   (необязательно)
      "lang": "ru" | "en",                                  (необязательно: язык подписей окна)
+     "version": "1.5.2",                                   (необязательно: строка «Версия …» над кнопками)
      "site_url": "https://…",                              (необязательно: ссылка «Сайт программы»)
      "fields": [{"id": "notes", "type": "text", "label": "Что нового", "value": "многострочный текст"},
                 {"id": "mic", "type": "choice", "label": "Микрофон",
@@ -56,7 +57,7 @@ def normalize(form: dict) -> dict:
             continue
         fields.append(f)
     return {"title": form.get("title") or tr("Voice Drop — настройки"), "config_file": form.get("config_file"),
-            "site_url": form.get("site_url"), "parent_pid": form.get("parent_pid"),
+            "site_url": form.get("site_url"), "parent_pid": form.get("parent_pid"), "version": form.get("version"),
             "ok_label": form.get("ok_label") or tr("Сохранить"),
             "cancel_label": form.get("cancel_label") or tr("Отмена"),
             "fields": fields}
@@ -195,6 +196,10 @@ def run(form: dict) -> dict | None:
         ttk.Label(frame, text=tr("* программа перезапустится, чтобы применить"), foreground="#666").grid(
             row=row, column=0, columnspan=2, sticky="w", pady=(10, 0))
         row += 1
+    if form.get("version"):
+        ttk.Label(frame, text=tr("Версия {v}", v=form["version"]), foreground="#666").grid(
+            row=row, column=0, columnspan=2, sticky="w", pady=(4 if any_restart else 10, 0))
+        row += 1
 
     result: dict = {}
 
@@ -209,7 +214,8 @@ def run(form: dict) -> dict | None:
     buttons.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(14, 0))
     buttons.columnconfigure(1, weight=1)
     if form.get("config_file"):
-        ttk.Button(buttons, text=tr("Файл настроек…"),
+        file_label = tr("Файл настроек…")
+        ttk.Button(buttons, text=file_label, width=len(file_label) + 2,  # запас: «…» шире, чем считает Tk
                    command=lambda: open_file(form["config_file"])).grid(row=0, column=0, sticky="w")
     if form.get("site_url"):
         link = ttk.Label(buttons, text=tr("Сайт программы"), foreground="#1a63c9", cursor="hand2",

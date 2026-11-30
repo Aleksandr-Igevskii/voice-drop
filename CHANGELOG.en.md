@@ -4,6 +4,18 @@ What’s new in each version of Voice Drop. The Russian [CHANGELOG.md](CHANGELOG
 holds the same sections in English. The app shows the English section in the “What’s new” window when the
 interface language is English, and the GitHub release page shows both.
 
+## [1.5.2] — 2026-11-30
+
+### New
+
+- The settings window shows the app version.
+
+### Fixed
+
+- Linux: after a package update the old extensionless `args` file no longer appears in `~/.config/voice-drop`.
+  There is one settings file, `config.yaml`, which the app creates on the first launch.
+- The “Settings file…” button in the settings window no longer cuts off its ellipsis.
+
 ## [1.5.1] — 2026-11-30
 
 ### Fixed

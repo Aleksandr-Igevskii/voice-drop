@@ -585,7 +585,7 @@ class App:
         try:
             fields = self._settings_fields()
             form = {"title": "Voice Drop — настройки", "config_file": CONFIG_FILE, "site_url": SITE_URL,
-                    "fields": fields}
+                    "version": app_version(), "fields": fields}
             try:
                 values = run_settings_form(form)
             except Exception as e:
@@ -826,6 +826,11 @@ def main() -> None:
     for note in notes:
         if note:
             log.info("%s", note)
+    if not os.path.exists(CONFIG_FILE):
+        try:
+            save_config(CONFIG_FILE, {}, build_parser())  # файл с подсказкой по ключам, как на Windows
+        except OSError as e:
+            log.warning("Не удалось создать %s: %s", CONFIG_FILE, e)
     for w in warnings + [f"{CONFIG_FILE}: {x}" for x in bad]:
         log.warning("%s", w)
 

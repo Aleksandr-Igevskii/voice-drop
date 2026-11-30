@@ -622,7 +622,7 @@ class App:
         try:
             fields = self._settings_fields()
             form = {"title": "Voice Drop — настройки", "config_file": CONFIG_FILE, "site_url": SITE_URL,
-                    "fields": fields}
+                    "version": app_version(), "fields": fields}
             try:
                 values = run_settings_form(form)
             except Exception as e:
