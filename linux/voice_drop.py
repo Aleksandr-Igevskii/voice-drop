@@ -62,6 +62,7 @@ from voice_drop_core import (  # noqa: E402
     SITE_URL,
     run_settings_form,
     run_test_file,
+    set_xdg_autostart,
     settings_to_config,
     update_config,
 )
@@ -87,6 +88,7 @@ LOG_FILE = os.environ.get("VOICE_DROP_LOG") or os.path.join(
 CONF_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voice-drop")
 CONFIG_FILE = os.path.join(CONF_DIR, "config.yaml")
 OLD_ARGS_FILE = os.path.join(CONF_DIR, "args")  # до версии 1.5: параметры командной строки
+AUTOSTART_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "autostart")
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "voice-drop")
 UPDATE_ASSET = r"voice-drop_[0-9.]+_all\.deb"
 LAUNCHER = "/usr/bin/voice-drop"
@@ -578,6 +580,7 @@ class App:
                        not a.no_restore_clipboard),
             flag_field("keep_mic", "Держать микрофон открытым (нет задержки в начале записи)", "keep_mic_open",
                        a.keep_mic_open, restart=True),
+            flag_field("autostart", "Запускать при входе в систему", "autostart", a.autostart),
             flag_field("updates", "Автоматически проверять обновления (раз в день)", "update_check", a.update_check),
         ]
 
@@ -627,6 +630,9 @@ class App:
         a.no_restore_clipboard = not v["restore"]
         self.paster.restore = v["restore"]
         a.update_check = v["updates"]
+        if "autostart" in changed:
+            a.autostart = v["autostart"]
+            apply_autostart(a.autostart)
         notify("Настройки применены.")
 
     # ---------- обновления
@@ -776,6 +782,17 @@ class App:
 
 
 # ======================================================================== main
+def apply_autostart(enabled: bool) -> None:
+    """Привести автозапуск при входе в систему в соответствие с настройкой «autostart»."""
+    try:
+        done = set_xdg_autostart(enabled, AUTOSTART_DIR)
+    except OSError as e:
+        log.warning("Не удалось изменить автозапуск: %s", e)
+        return
+    if done:
+        log.info("Настройки: %s", done)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Параметры командной строки; значения по умолчанию для них берутся из config.yaml."""
     p = argparse.ArgumentParser(description="Voice Drop — голосовой ввод по удержанию CapsLock (GigaAM-v3 от Сбера)")
@@ -803,6 +820,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lang", default="ru", choices=[code for code, _ in LANGS], help="язык интерфейса (ru)")
     p.add_argument("--no-update-check", dest="update_check", action="store_false",
                    help=f"не проверять обновления ({RELEASES_PAGE})")
+    p.add_argument("--no-autostart", dest="autostart", action="store_false",
+                   help="не запускать программу при входе в систему")
     p.add_argument("--audio-timeout", type=float, default=15.0,
                    help="сколько секунд ждать звуковую подсистему, прежде чем сообщить о зависании (15)")
     p.add_argument("--test-file", help="проверить распознавание на WAV-файле и выйти")
@@ -844,6 +863,7 @@ def main() -> None:
     if args.test_file:
         run_test_file(args)
         return
+    apply_autostart(args.autostart)  # в т.ч. после обновления пакета, если автозапуск выключен
 
     state: dict = {}
 

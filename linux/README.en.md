@@ -95,6 +95,7 @@ automatically (it stays next to it as `args.old`).
 | `tray: false` | `--no-tray` | no tray icon |
 | `lang: en` | `--lang en` | English interface (default `ru`; same as “Interface language” in the settings window) |
 | `update_check: false` | `--no-update-check` | don’t check for updates (same as unchecking the box in the settings window) |
+| `autostart: false` | `--no-autostart` | don’t start the app when you sign in (the “Start when I sign in” box; a disabling file appears in `~/.config/autostart`) |
 | `audio_timeout: 15` | `--audio-timeout 15` | after how many seconds the sound system is considered hung |
 
 To test recognition without a microphone: `voice-drop --test-file recording.wav`

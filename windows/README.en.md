@@ -70,6 +70,7 @@ automatically (it stays next to it as `args.txt.old`).
 | `restore_clipboard: false` | `--no-restore-clipboard` | don’t restore the previous clipboard contents |
 | `lang: en` | `--lang en` | English interface (default `ru`; same as “Interface language” in the settings window) |
 | `update_check: false` | `--no-update-check` | don’t check for updates (same as unchecking the box in the settings window) |
+| `autostart: false` | `--no-autostart` | don’t start the app when you sign in to Windows (the “Start when I sign in” box; removes the shortcut from Startup) |
 | `audio_timeout: 30` | `--audio-timeout 30` | how many seconds to wait for the sound system before showing an error (15 by default) |
 
 To list microphones:

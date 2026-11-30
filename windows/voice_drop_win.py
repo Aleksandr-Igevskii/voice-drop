@@ -22,6 +22,7 @@ import ctypes
 import logging
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -615,6 +616,7 @@ class App:
                        not a.no_restore_clipboard),
             flag_field("keep_mic", "Держать микрофон открытым (нет задержки в начале записи)", "keep_mic_open",
                        a.keep_mic_open, restart=True),
+            flag_field("autostart", "Запускать при входе в систему", "autostart", a.autostart),
             flag_field("updates", "Автоматически проверять обновления (раз в день)", "update_check", a.update_check),
         ]
 
@@ -663,6 +665,9 @@ class App:
         a.no_restore_clipboard = not v["restore"]
         self.paster.restore = v["restore"]
         a.update_check = v["updates"]
+        if "autostart" in changed:
+            a.autostart = v["autostart"]
+            apply_autostart(a.autostart)
         self.tray.notify("Настройки применены.")
 
     # ---------- обновления
@@ -856,6 +861,46 @@ def release_single_instance() -> None:
         _MUTEX = None
 
 
+CSIDL_PROGRAMS, CSIDL_STARTUP = 0x0002, 0x0007
+SHORTCUT_NAME = "Voice Drop.lnk"  # так его называет install.ps1 в меню «Пуск» и в «Автозагрузке»
+
+
+def shell_folder(csidl: int) -> str:
+    buf = ctypes.create_unicode_buffer(260)
+    hr = ctypes.WinDLL("shell32").SHGetFolderPathW(None, csidl, None, 0, buf)
+    if hr != 0:
+        raise OSError(f"SHGetFolderPathW({csidl:#x}): {hr & 0xFFFFFFFF:#x}")
+    return buf.value
+
+
+def apply_autostart(enabled: bool) -> None:
+    """Привести ярлык в папке «Автозагрузка» в соответствие с настройкой «autostart».
+
+    Установщик при каждом обновлении создаёт ярлык заново, поэтому выключенный автозапуск
+    применяется и при старте программы. Ярлык для включения копируется из меню «Пуск».
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    if os.path.normcase(here) != os.path.normcase(os.path.abspath(DATA_DIR)):
+        return  # запуск из исходников: ярлыки не наши
+    try:
+        lnk = os.path.join(shell_folder(CSIDL_STARTUP), SHORTCUT_NAME)
+        if not enabled:
+            if os.path.exists(lnk):
+                os.remove(lnk)
+                log.info("Настройки: автозапуск выключен (удалён %s)", lnk)
+            return
+        if os.path.exists(lnk):
+            return
+        src = os.path.join(shell_folder(CSIDL_PROGRAMS), SHORTCUT_NAME)
+        if not os.path.exists(src):
+            log.warning("Автозапуск не включён: нет ярлыка %s (переустановите Voice Drop)", src)
+            return
+        shutil.copyfile(src, lnk)
+        log.info("Настройки: автозапуск включён (%s)", lnk)
+    except OSError as e:
+        log.warning("Не удалось изменить автозапуск: %s", e)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Параметры командной строки; значения по умолчанию для них берутся из config.yaml."""
     p = argparse.ArgumentParser(description="Voice Drop — голосовой ввод по удержанию CapsLock (GigaAM-v3 от Сбера)")
@@ -878,6 +923,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-beep", action="store_false", dest="beep", help=argparse.SUPPRESS)  # прежний параметр
     p.add_argument("--no-update-check", dest="update_check", action="store_false",
                    help=f"не проверять обновления ({RELEASES_PAGE})")
+    p.add_argument("--no-autostart", dest="autostart", action="store_false",
+                   help="не запускать программу при входе в Windows")
     p.add_argument("--audio-timeout", type=float, default=15.0,
                    help="сколько секунд ждать звуковую подсистему, прежде чем сообщить о зависании (15)")
     p.add_argument("--test-file", help="проверить распознавание на WAV-файле и выйти")
@@ -926,6 +973,7 @@ def main() -> None:
     if not single_instance():
         log.info("Уже запущен — выходим")
         return
+    apply_autostart(args.autostart)  # в т.ч. после обновления: установщик создаёт ярлык заново
     App(args).run()
 
 

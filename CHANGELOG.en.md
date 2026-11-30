@@ -4,6 +4,13 @@ What’s new in each version of Voice Drop. The Russian [CHANGELOG.md](CHANGELOG
 holds the same sections in English. The app shows the English section in the “What’s new” window when the
 interface language is English, and the GitHub release page shows both.
 
+## [1.6.0] — 2026-12-01
+
+### New
+
+- **Autostart can be turned off.** The settings window has a new “Start when I sign in” box
+  (on by default). Turned-off autostart stays off after the app updates.
+
 ## [1.5.2] — 2026-11-30
 
 ### New

@@ -123,6 +123,7 @@ EN: dict[str, str] = {
     "Держать микрофон открытым (нет задержки в начале записи)":
         "Keep the microphone open (no delay at the start of recording)",
     "Автоматически проверять обновления (раз в день)": "Check for updates automatically (once a day)",
+    "Запускать при входе в систему": "Start when I sign in",
 
     # окно обновления
     "Обновление Voice Drop до версии {v}": "Update Voice Drop to version {v}",

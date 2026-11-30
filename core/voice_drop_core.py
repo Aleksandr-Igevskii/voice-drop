@@ -236,6 +236,7 @@ CONFIG_KEYS: dict[str, tuple[str, bool]] = {
     "restore_clipboard": ("no_restore_clipboard", True),
     "keep_mic_open": ("keep_mic_open", False),
     "update_check": ("update_check", False),
+    "autostart": ("autostart", False),
     "tray": ("no_tray", True),
     "audio_timeout": ("audio_timeout", False),
 }
@@ -553,6 +554,55 @@ def run_settings_form(form: dict, python: str | None = None) -> dict | None:
 UPDATE_REPO = "Aleksandr-Igevskii/voice-drop"
 RELEASES_PAGE = f"https://github.com/{UPDATE_REPO}/releases/latest"
 SITE_URL = "https://aleksandr-igevskii.github.io/voice-drop/"  # лендинг на GitHub Pages
+
+
+# ======================================================================== автозапуск (Linux)
+XDG_AUTOSTART_SYSTEM = "/etc/xdg/autostart/voice-drop.desktop"  # ставит deb-пакет для всех пользователей
+XDG_AUTOSTART_OFF = """\
+# Voice Drop: автозапуск выключен в настройках программы («Запускать при входе в систему»).
+# Этот файл перекрывает общий /etc/xdg/autostart/voice-drop.desktop. Включите настройку, и он удалится.
+[Desktop Entry]
+Type=Application
+Name=Voice Drop
+Exec=voice-drop
+Hidden=true
+"""
+
+
+def _desktop_hidden(path: str) -> bool:
+    """Файл автозапуска выключает программу (Hidden=true или X-GNOME-Autostart-enabled=false)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = [ln.strip().replace(" ", "").lower() for ln in f]
+    except OSError:
+        return False
+    return "hidden=true" in lines or "x-gnome-autostart-enabled=false" in lines
+
+
+def set_xdg_autostart(enabled: bool, user_dir: str, system_file: str = XDG_AUTOSTART_SYSTEM) -> str | None:
+    """Включить или выключить автозапуск при входе для текущего пользователя (спецификация XDG Autostart).
+
+    Общий файл из пакета не трогаем: выключение — это файл с Hidden=true в ~/.config/autostart,
+    включение — удаление такого файла. Свой (не выключающий) файл пользователя не трогаем.
+    Возвращает, что сделано (для лога), или None, если менять ничего не пришлось.
+    """
+    if not os.path.exists(system_file):
+        return None  # пакет не установлен (запуск из исходников): автозапуска и так нет
+    path = os.path.join(user_dir, os.path.basename(system_file))
+    hidden = _desktop_hidden(path)
+    if enabled:
+        if not hidden:
+            return None
+        os.remove(path)
+        return f"автозапуск включён (удалён {path})"
+    if hidden:
+        return None
+    os.makedirs(user_dir, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(XDG_AUTOSTART_OFF)
+    os.replace(tmp, path)
+    return f"автозапуск выключен ({path})"
 LATEST_API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
 UPDATE_INTERVAL_S = 24 * 3600
 UPDATE_FIRST_DELAY_S = 90

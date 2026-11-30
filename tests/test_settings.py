@@ -290,7 +290,7 @@ def _linux_app(vd, tmp_path, monkeypatch, **args):
     app = vd.App.__new__(vd.App)
     defaults = dict(device=None, source=None, key="KEY_CAPSLOCK", model="gigaam-v3-e2e-rnnt", paste="shift+insert",
                     beep=False, no_led=False, trailing_space=True, no_restore_clipboard=False, keep_mic_open=False,
-                    update_check=True, lang="ru")
+                    update_check=True, lang="ru", autostart=True)
     app.args = types.SimpleNamespace(**{**defaults, **args})
     app.sd = FakeSD([], [], -1)
     app.feedback = vd.Feedback(beep=app.args.beep, led=not app.args.no_led)
@@ -449,3 +449,48 @@ def test_settings_form_killed_counts_as_cancel(monkeypatch):
     monkeypatch.setattr("subprocess.run", lambda cmd, **kw: types.SimpleNamespace(returncode=-15, stdout="", stderr=""))
     assert core.run_settings_form({"fields": []}) is None
     assert core.confirm_update({"version": "9.9.9", "notes": ""}) is False
+
+
+# ---------------------------------------------------------------- автозапуск (Linux, XDG)
+def test_xdg_autostart_toggle(tmp_path):
+    system = tmp_path / "etc" / "voice-drop.desktop"
+    system.parent.mkdir()
+    system.write_text("[Desktop Entry]\nExec=voice-drop\n")
+    user = tmp_path / "autostart"
+    assert core.set_xdg_autostart(True, str(user), str(system)) is None  # уже включён
+    assert core.set_xdg_autostart(False, str(user), str(system))
+    override = user / "voice-drop.desktop"
+    assert "Hidden=true" in override.read_text()
+    assert core.set_xdg_autostart(False, str(user), str(system)) is None  # повторно ничего не делает
+    assert core.set_xdg_autostart(True, str(user), str(system))
+    assert not override.exists()
+
+
+def test_xdg_autostart_respects_user_files(tmp_path):
+    system = tmp_path / "voice-drop.desktop"
+    system.write_text("[Desktop Entry]\n")
+    user = tmp_path / "autostart"
+    user.mkdir()
+    own = user / "voice-drop.desktop"
+    own.write_text("[Desktop Entry]\nExec=voice-drop --beep\n")
+    assert core.set_xdg_autostart(True, str(user), str(system)) is None
+    assert own.exists()  # свой файл пользователя, включающий автозапуск, не трогаем
+    own.write_text("[Desktop Entry]\nX-GNOME-Autostart-enabled = false\n")  # выключен из настроек GNOME/KDE
+    assert core.set_xdg_autostart(True, str(user), str(system))
+    assert not own.exists()
+
+
+def test_xdg_autostart_without_package(tmp_path):
+    user = tmp_path / "autostart"
+    assert core.set_xdg_autostart(False, str(user), str(tmp_path / "nope.desktop")) is None
+    assert not user.exists()
+
+
+def test_linux_apply_autostart_setting(vd, tmp_path, monkeypatch):
+    app = _linux_app(vd, tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(vd, "apply_autostart", calls.append)
+    fields = app._settings_fields()
+    app.apply_settings(fields, {f["id"]: f["value"] for f in fields} | {"autostart": False})
+    assert not app.restarted and calls == [False] and not app.args.autostart
+    assert core.load_config(vd.CONFIG_FILE)[0] == {"autostart": False}
