@@ -275,6 +275,6 @@ Progress 100 'Готово'
 Write-Host ''
 Write-Host 'Готово! В трее появится капля: серая - загрузка, синяя - можно говорить.' -ForegroundColor Green
 Write-Host 'Держите CapsLock и говорите, отпустите - текст вставится в позицию курсора.'
-Write-Host 'Shift+CapsLock работает как обычный CapsLock.'
+Write-Host 'Shift+CapsLock - то же, но текст маленькими буквами, без пунктуации. Ctrl+CapsLock работает как обычный CapsLock.'
 Write-Host "Настройки: $env:APPDATA\voice-drop\config.yaml   Лог: $App\log.txt"
 Finish 0 'OK'

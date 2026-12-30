@@ -4,10 +4,11 @@ Voice Drop для Windows — голосовой ввод «push-to-talk».
 
 Держите CapsLock — идёт запись и распознавание на лету (моделью Сбера GigaAM-v3, локально),
 отпустите — распознанный текст вставляется в позицию курсора активного окна.
+Shift+CapsLock — то же, но текст маленькими буквами, без пунктуации.
 
 Как это устроено:
   * CapsLock перехватывается низкоуровневым хуком клавиатуры (WH_KEYBOARD_LL) и «съедается»,
-    поэтому режим заглавных букв не включается. Shift+CapsLock работает как обычный CapsLock;
+    поэтому режим заглавных букв не включается. Ctrl+CapsLock работает как обычный CapsLock;
   * звук пишется с микрофона по умолчанию (sounddevice);
   * пока клавиша зажата, запись режется на фразы по паузам, каждая распознаётся сразу;
   * текст кладётся в буфер обмена и вставляется нажатием Ctrl+V (через SendInput),
@@ -362,10 +363,12 @@ class KeyHook:
                 is_down = w_param in (WM_KEYDOWN, WM_SYSKEYDOWN)
                 if is_down and not self.down:
                     self.down = True
-                    # Shift+CapsLock — обычный CapsLock
-                    self.passthrough = bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000)
+                    # Ctrl+CapsLock — обычный CapsLock
+                    self.passthrough = self.vk == VK_CAPITAL and bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
                     if not self.passthrough:
-                        self.events.put("press")
+                        # с Shift — текст маленькими буквами, без пунктуации
+                        shift = user32.GetAsyncKeyState(VK_SHIFT) & 0x8000
+                        self.events.put("press-plain" if shift else "press")
                 elif not is_down and self.down:
                     self.down = False
                     if self.passthrough:
@@ -605,7 +608,7 @@ class App:
             mic_field(self._input_devices(), "device" if a.device else None, a.device),
             choice_field("lang", "Язык интерфейса", "lang", LANGS, a.lang, "ru", restart=True),
             choice_field("key", "Клавиша записи", "key", KEY_LABELS, a.key.lower(), "capslock", restart=True,
-                         hint="Shift + эта клавиша работает как обычно"),
+                         hint="Shift + эта клавиша: текст маленькими буквами, без пунктуации"),
             choice_field("model", "Модель распознавания", "model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
                          restart=True, hint=MODEL_HINT),
             choice_field("method", "Как вставлять текст", "method", METHOD_LABELS, a.method, "paste"),
@@ -746,7 +749,7 @@ class App:
             os._exit(0)
 
     # ---------- нажатие / отпускание
-    def on_press(self):
+    def on_press(self, plain: bool = False):
         if self.session is not None:
             return
         try:
@@ -761,10 +764,10 @@ class App:
             log.error("%s", e)
             self.tray.notify("Ошибка микрофона: {e}", e=e)
             return
-        self.session = Session(self.recognizer, self.sr)
+        self.session = Session(self.recognizer, self.sr, plain)
         self.tray.set("rec")
         beep(880, self.args.beep)
-        log.info("● запись")
+        log.info("● запись%s", " (маленькими буквами, без пунктуации)" if plain else "")
 
     def on_release(self):
         s = self.session
@@ -834,7 +837,10 @@ class App:
         while True:
             ev = self.events.get()
             try:
-                self.on_press() if ev == "press" else self.on_release()
+                if ev == "release":
+                    self.on_release()
+                else:
+                    self.on_press(plain=ev == "press-plain")
             except Exception:
                 log.exception("Ошибка обработки клавиши")
 

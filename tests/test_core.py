@@ -201,3 +201,28 @@ def test_run_with_timeout_propagates_error():
 def test_run_with_timeout_hang():
     with pytest.raises(core.AudioHang, match="открытие микрофона за 0.2 с"):
         core.run_with_timeout(lambda: time.sleep(5), 0.2, "открытие микрофона", "{what} за {timeout:.1f} с")
+
+
+# ---------------------------------------------------------------- Shift + клавиша: маленькими буквами, без пунктуации
+@pytest.mark.parametrize("text,expected", [
+    ("Привет, мир.", "привет мир"),
+    ("Первое. Второе! Правда?", "первое второе правда"),
+    ("Ну вот... и всё…", "ну вот и всё"),
+    ("«Да», — сказал он (тихо).", "да сказал он тихо"),
+    ("США и Канада.", "сша и канада"),
+    ("Кто-то пришёл - и ушёл.", "кто-то пришёл и ушёл"),
+    ("В 10:30, это 3,5 часа, 5–10 % и -5.", "в 10:30 это 3,5 часа 5–10 % и -5"),
+    ("Сайт Example.com.", "сайт example.com"),
+    ("Слово,слово", "слово слово"),
+    ("...", ""),
+    ("", ""),
+])
+def test_as_plain(text, expected):
+    assert core.as_plain(text) == expected
+
+
+@pytest.mark.parametrize("plain,expected", [(False, "Один. Два."), (True, "один два")])
+def test_session_plain(plain, expected):
+    s = core.Session(lambda audio, sr: "", SR, plain)
+    s.texts = ["Один.", "Два."]
+    assert s.finish() == expected

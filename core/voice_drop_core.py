@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import sys
 import threading
@@ -122,11 +123,28 @@ class Recognizer:
 
 
 # ======================================================================== сессия диктовки
-class Session:
-    """Одно нажатие клавиши: накопление звука, нарезка на фразы и распознавание на лету."""
+_PUNCT_RE = re.compile(
+    r"(?P<keep>(?<=\d)[.,:–-](?=\d)"           # 3,5  10:30  5–10
+    r"|(?<=[^\W_])[-'’](?=[^\W_])"             # что-то
+    r"|(?<=[a-z0-9])\.(?=[a-z0-9])"            # example.com
+    r"|(?<!\S)[-−](?=\d))"                     # -5
+    r"|[.,;:!?…\"'«»„“”‘’()\[\]{}—–‒-]")
 
-    def __init__(self, recognize: Recognizer, sr: int):
+
+def as_plain(text: str) -> str:
+    """Весь текст маленькими буквами и без знаков пунктуации. Остаются дефисы внутри слов,
+    знаки внутри чисел и точки в латинских адресах: без них меняется смысл."""
+    text = _PUNCT_RE.sub(lambda m: m["keep"] or " ", text.lower())
+    return " ".join(text.split())
+
+
+class Session:
+    """Одно нажатие клавиши: накопление звука, нарезка на фразы и распознавание на лету.
+    plain=True (запись начата с Shift): итоговый текст маленькими буквами, без пунктуации."""
+
+    def __init__(self, recognize: Recognizer, sr: int, plain: bool = False):
         self.recognize = recognize
+        self.plain = plain
         self.sr = sr
         self.chunks: list[np.ndarray] = []
         self.lock = threading.Lock()
@@ -176,7 +194,8 @@ class Session:
     def finish(self) -> str:
         self.stopped.set()
         self.worker.join()
-        return " ".join(self.texts).strip()
+        text = " ".join(self.texts).strip()
+        return as_plain(text) if self.plain else text
 
 
 # ======================================================================== зависания звука

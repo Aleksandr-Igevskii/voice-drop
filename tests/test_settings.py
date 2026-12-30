@@ -321,9 +321,9 @@ def test_linux_apply_live_settings(vd, tmp_path, monkeypatch):
 def test_linux_apply_restart_settings(vd, tmp_path, monkeypatch):
     app = _linux_app(vd, tmp_path, monkeypatch)
     fields = app._settings_fields()
-    app.apply_settings(fields, {f["id"]: f["value"] for f in fields} | {"key": "KEY_RIGHTCTRL"})
+    app.apply_settings(fields, {f["id"]: f["value"] for f in fields} | {"key": "KEY_F12"})
     assert app.restarted
-    assert core.load_config(vd.CONFIG_FILE)[0] == {"key": "KEY_RIGHTCTRL"}
+    assert core.load_config(vd.CONFIG_FILE)[0] == {"key": "KEY_F12"}
 
 
 def test_linux_mic_change_during_recording_is_deferred(vd, tmp_path, monkeypatch):
@@ -494,3 +494,36 @@ def test_linux_apply_autostart_setting(vd, tmp_path, monkeypatch):
     app.apply_settings(fields, {f["id"]: f["value"] for f in fields} | {"autostart": False})
     assert not app.restarted and calls == [False] and not app.args.autostart
     assert core.load_config(vd.CONFIG_FILE)[0] == {"autostart": False}
+
+
+# ---------------------------------------------------------------- Linux: Shift при начале записи
+@pytest.mark.parametrize("key,active,expected", [
+    ("KEY_CAPSLOCK", [58], False),
+    ("KEY_CAPSLOCK", [58, 42], True),    # левый Shift
+    ("KEY_CAPSLOCK", [58, 54], True),    # правый Shift
+    ("KEY_RIGHTSHIFT", [54], False),     # Shift сам служит клавишей записи
+])
+def test_linux_shift_held(vd, tmp_path, monkeypatch, key, active, expected):
+    codes = {"KEY_CAPSLOCK": 58, "KEY_LEFTSHIFT": 42, "KEY_RIGHTSHIFT": 54}
+    monkeypatch.setattr(vd, "d_ecodes", lambda: types.SimpleNamespace(ecodes=codes, **codes))
+    app = _linux_app(vd, tmp_path, monkeypatch, key=key)
+
+    def gone():
+        raise OSError("отключена")
+    app.known = {"a": types.SimpleNamespace(active_keys=gone),
+                 "b": types.SimpleNamespace(active_keys=lambda: active)}
+    assert app._shift_held() is expected
+
+
+@pytest.mark.parametrize("key", ["KEY_RIGHTCTRL", "KEY_RIGHTALT", "KEY_INSERT"])
+def test_linux_removed_key_hidden_but_saved_value_kept(vd, tmp_path, monkeypatch, key):
+    def key_field(app):
+        return next(f for f in app._settings_fields() if f["id"] == "key")
+
+    assert key not in [o[0] for o in key_field(_linux_app(vd, tmp_path, monkeypatch))["options"]]
+    app = _linux_app(vd, tmp_path, monkeypatch, key=key)  # выбрана в прежней версии
+    core.save_config(vd.CONFIG_FILE, {"key": key}, vd.build_parser())
+    assert key_field(app)["value"] == key
+    fields = app._settings_fields()
+    app.apply_settings(fields, {f["id"]: f["value"] for f in fields} | {"beep": True})
+    assert core.load_config(vd.CONFIG_FILE)[0] == {"key": key, "beep": True} and not app.restarted

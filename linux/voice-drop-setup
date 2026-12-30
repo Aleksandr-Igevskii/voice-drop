@@ -116,7 +116,7 @@ if [[ $DO_CAPS -eq 1 ]]; then
     if [[ ",$OPTS," == *",grp:caps_toggle,"* || ",$OPTS," == *"caps_switch"* ]]; then
       warn "CapsLock у вас переключает раскладку ($OPTS)."
       warn "Опцию не меняю. Либо смените переключение раскладки, либо задайте другую клавишу:"
-      warn "  в окне «Настройки…» (меню капли) или строкой «key: KEY_RIGHTCTRL» в $CONF_DIR/config.yaml"
+      warn "  в окне «Настройки…» (меню капли) или строкой «key: KEY_F12» в $CONF_DIR/config.yaml"
     elif [[ ",$OPTS," == *",caps:none,"* ]]; then
       echo "  Уже настроено: $OPTS"
     else

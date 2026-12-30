@@ -4,6 +4,19 @@ What’s new in each version of Voice Drop. The Russian [CHANGELOG.md](CHANGELOG
 holds the same sections in English. The app shows the English section in the “What’s new” window when the
 interface language is English, and the GitHub release page shows both.
 
+## [1.7.0] — 2026-12-30
+
+### New
+
+- **Shift+CapsLock: lowercase, no punctuation.** Hold Shift when you start recording, and the whole text is inserted
+  in lowercase without punctuation. Hyphens inside words and marks inside numbers stay. Works with any other record key too.
+
+### Changed
+
+- Windows: the regular CapsLock is now Ctrl+CapsLock (it used to be Shift+CapsLock).
+- Linux: Right Ctrl, Right Alt and Insert are no longer offered as record keys: together with Shift they can switch
+  the keyboard layout or paste the clipboard. If one of them is already selected, it keeps working.
+
 ## [1.6.0] — 2026-12-01
 
 ### New

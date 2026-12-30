@@ -4,6 +4,7 @@ Voice Drop — голосовой ввод «push-to-talk» для Linux (KDE Pl
 
 Держите CapsLock — идёт запись и распознавание на лету (моделью Сбера GigaAM-v3),
 отпустите — распознанный текст вставляется в позицию курсора активного окна.
+Shift+CapsLock — то же, но текст маленькими буквами, без пунктуации.
 
 Как это устроено:
   * клавиша ловится напрямую из /dev/input (python-evdev) — работает и в X11, и в Wayland;
@@ -78,9 +79,11 @@ PASTE_COMBOS = {
     "ctrl+shift+v": ("KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_V"),
 }
 VKBD_NAME = "Voice Drop virtual keyboard"
-KEYS = [("KEY_CAPSLOCK", "CapsLock"), ("KEY_RIGHTCTRL", "Правый Ctrl"), ("KEY_RIGHTALT", "Правый Alt"),
+# Правых Ctrl и Alt и Insert здесь нет намеренно: нажатие видит и активное окно, а с Shift они
+# переключают раскладку или вставляют буфер. Заданные в config.yaml раньше продолжают работать.
+KEYS = [("KEY_CAPSLOCK", "CapsLock"),
         ("KEY_RIGHTMETA", "Правая Super (Win)"), ("KEY_COMPOSE", "Клавиша меню"), ("KEY_SCROLLLOCK", "Scroll Lock"),
-        ("KEY_PAUSE", "Pause"), ("KEY_INSERT", "Insert"), ("KEY_F12", "F12"), ("KEY_F13", "F13"), ("KEY_F14", "F14")]
+        ("KEY_PAUSE", "Pause"), ("KEY_F12", "F12"), ("KEY_F13", "F13"), ("KEY_F14", "F14")]
 PASTE_LABELS = [("shift+insert", "Shift+Insert (работает и в терминалах)"), ("ctrl+v", "Ctrl+V"),
                 ("ctrl+shift+v", "Ctrl+Shift+V")]
 LOG_FILE = os.environ.get("VOICE_DROP_LOG") or os.path.join(
@@ -227,6 +230,7 @@ class Paster:
                              "Переустановите пакет voice-drop и перелогиньтесь.") from e
         self.clip = Clipboard()
         self.restore = restore
+        self.shift_held = lambda: False  # назначает App: зажат ли Shift на настоящей клавиатуре
         time.sleep(0.3)  # даём композитору заметить новое устройство
 
     def set_combo(self, combo: str) -> None:
@@ -247,6 +251,11 @@ class Paster:
         old = self.clip.get() if self.restore else None
         self.clip.set(text)
         time.sleep(0.06)
+        if self.ecodes.KEY_LEFTSHIFT not in self.keys:
+            for _ in range(50):  # ждём, пока отпустят Shift, иначе Ctrl+V станет Ctrl+Shift+V
+                if not self.shift_held():
+                    break
+                time.sleep(0.02)
         self._tap()
         if old is not None:
             def _restore():
@@ -409,6 +418,8 @@ class App:
         self.feedback.sd = self.sd
         self.recognizer = Recognizer(args.model, args.quantization, dry=args.dry_asr)
         self.paster = Paster(args.paste, restore=not args.no_restore_clipboard)
+        self.known: dict = {}  # клавиатуры, которые слушаем: путь → устройство
+        self.paster.shift_held = self._shift_held
         self.session: Session | None = None
         self.stream = None
         self.sr = 16000
@@ -495,7 +506,7 @@ class App:
                     notify("Ошибка микрофона: {e}", e=e)
 
     # ---------- нажатие / отпускание
-    def on_press(self) -> None:
+    def on_press(self, plain: bool = False) -> None:
         if self.session is not None:
             return
         try:
@@ -510,10 +521,10 @@ class App:
             log.error("%s", e)
             notify("Ошибка микрофона: {e}", e=e)
             return
-        self.session = Session(self.recognizer, self.sr)
+        self.session = Session(self.recognizer, self.sr, plain)
         self.feedback.start()
         self.tray.set("rec")
-        log.info("● запись")
+        log.info("● запись%s", " (маленькими буквами, без пунктуации)" if plain else "")
 
     def on_release(self) -> None:
         s = self.session
@@ -569,7 +580,8 @@ class App:
         return [
             mic_field(items, kind, value),
             choice_field("lang", "Язык интерфейса", "lang", LANGS, a.lang, "ru", restart=True),
-            choice_field("key", "Клавиша записи", "key", KEYS, a.key, "KEY_CAPSLOCK", restart=True),
+            choice_field("key", "Клавиша записи", "key", KEYS, a.key, "KEY_CAPSLOCK", restart=True,
+                         hint="Shift + эта клавиша: текст маленькими буквами, без пунктуации"),
             choice_field("model", "Модель распознавания", "model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
                          restart=True, hint=MODEL_HINT),
             choice_field("paste", "Вставка текста", "paste", PASTE_LABELS, a.paste, "shift+insert"),
@@ -706,6 +718,18 @@ class App:
         os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), *sys.argv[1:]])
 
     # ---------- клавиатуры
+    def _shift_held(self) -> bool:
+        """Зажат ли сейчас Shift на одной из клавиатур (клавиша записи не считается, даже если это Shift)."""
+        e = d_ecodes()
+        shifts = {e.KEY_LEFTSHIFT, e.KEY_RIGHTSHIFT} - {e.ecodes[self.args.key]}
+        for d in list(self.known.values()):
+            try:
+                if shifts.intersection(d.active_keys()):
+                    return True
+            except OSError:
+                pass  # клавиатуру отключили
+        return False
+
     def _scan(self, known: dict) -> None:
         import evdev
         from evdev import ecodes
@@ -744,7 +768,7 @@ class App:
 
         key = ecodes.ecodes[self.args.key]
         self.sel = selectors.DefaultSelector()
-        known: dict = {}
+        known = self.known
         self._scan(known)
         if not known:
             raise SystemExit("Не найдено ни одной клавиатуры с нужной клавишей. "
@@ -772,7 +796,7 @@ class App:
                         continue
                     if ev.value == 1 and not down:
                         down = True
-                        self.on_press()
+                        self.on_press(plain=self._shift_held())
                     elif ev.value == 0 and down:
                         down = False
                         self.on_release()
@@ -796,7 +820,7 @@ def apply_autostart(enabled: bool) -> None:
 def build_parser() -> argparse.ArgumentParser:
     """Параметры командной строки; значения по умолчанию для них берутся из config.yaml."""
     p = argparse.ArgumentParser(description="Voice Drop — голосовой ввод по удержанию CapsLock (GigaAM-v3 от Сбера)")
-    p.add_argument("--key", default="KEY_CAPSLOCK", help="клавиша evdev, напр. KEY_RIGHTCTRL, KEY_F12")
+    p.add_argument("--key", default="KEY_CAPSLOCK", help="клавиша evdev, напр. KEY_F12, KEY_SCROLLLOCK")
     p.add_argument("--model", default="gigaam-v3-e2e-rnnt",
                    help="модель onnx-asr: gigaam-v3-e2e-rnnt (с пунктуацией, по умолчанию), "
                         "gigaam-v3-e2e-ctc, gigaam-v3-rnnt, gigaam-multilingual-ctc …")

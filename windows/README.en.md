@@ -31,7 +31,8 @@ A drop appears in the tray. Its color shows the state:
 
 - While CapsLock is held, phrases are recognized at pauses, so the text appears almost immediately after you release it.
 - Punctuation and capital letters are added automatically.
-- Caps mode is **not** turned on. Need a regular CapsLock? Press **Shift+CapsLock**.
+- Caps mode is **not** turned on. Need a regular CapsLock? Press **Ctrl+CapsLock**.
+- Start recording with **Shift+CapsLock** and the whole text is lowercase with no punctuation.
 - The drop menu has “Settings…”, “Check for updates”, “Website”, “Open log” and “Quit”
   (plus “Install update” when a new version is out).
 

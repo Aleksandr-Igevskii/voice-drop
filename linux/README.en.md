@@ -55,6 +55,7 @@ The icon menu has “Settings…”, “Check for updates”, “Website”, “
 | Hold CapsLock | the CapsLock indicator lights up and the tray icon turns red: recording |
 | Speak | phrases are recognized at pauses while you are still recording |
 | Release | the rest is recognized and the text is inserted |
+| Start recording with Shift+CapsLock | the same, but the whole text is lowercase with no punctuation |
 
 Punctuation and capital letters are added automatically (the `e2e` model).
 
@@ -70,7 +71,7 @@ You can also edit it by hand; afterwards restart the app: `pkill -f voice_drop.p
 Example:
 
 ```yaml
-key: KEY_RIGHTCTRL
+key: KEY_F12
 beep: true
 led: false
 ```
@@ -82,7 +83,7 @@ automatically (it stays next to it as `args.old`).
 | In `config.yaml` | On the command line | Purpose |
 |---|---|---|
 | `paste: ctrl+v` | `--paste ctrl+v` | if Shift+Insert (the default) doesn’t work in some app |
-| `key: KEY_RIGHTCTRL` | `--key KEY_RIGHTCTRL` | a different key instead of CapsLock |
+| `key: KEY_F12` | `--key KEY_F12` | a different key instead of CapsLock |
 | `model: gigaam-v3-e2e-ctc` | `--model gigaam-v3-e2e-ctc` | slightly faster, slightly less accurate |
 | `model: gigaam-multilingual-ctc` | `--model gigaam-multilingual-ctc` | Russian + English, Kazakh, Kyrgyz, Uzbek (no punctuation) |
 | `keep_mic_open: true` | `--keep-mic-open` | the microphone is always open: no delay at the start, but the tray always shows the microphone-in-use icon |
@@ -109,7 +110,7 @@ To test recognition without a microphone: `voice-drop --test-file recording.wav`
 - **CapsLock turns on capital letters.** Open System Settings → Keyboard →
   Advanced → “Caps Lock behavior” and choose “Caps Lock is disabled”.
 - **If CapsLock switches your keyboard layout,** the installer leaves it alone. Choose
-  a different key: `--key KEY_RIGHTCTRL`.
+  a different key: `--key KEY_F12`.
 - **Text isn’t inserted in some app.** Try `--paste ctrl+v`.
   Either way the text stays in the clipboard for about half a second,
   and with `--no-restore-clipboard` it stays there for good.

@@ -29,6 +29,8 @@ On the first launch the app downloads the model once (about 1 GB). After that no
 2. Hold CapsLock and speak.
 3. Release it, and the text appears at the cursor.
 
+Start recording with Shift+CapsLock, and the whole text is lowercase with no punctuation.
+
 The drop in the tray shows the state: blue means ready, red means recording, orange means recognizing.
 Its menu has the settings, update check and log.
 

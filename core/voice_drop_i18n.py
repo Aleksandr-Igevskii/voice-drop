@@ -98,7 +98,8 @@ EN: dict[str, str] = {
     "Микрофон": "Microphone",
     "Системный по умолчанию": "System default",
     "Клавиша записи": "Record key",
-    "Shift + эта клавиша работает как обычно": "Shift + this key works as usual",
+    "Shift + эта клавиша: текст маленькими буквами, без пунктуации":
+        "Shift + this key: lowercase text, no punctuation",
     "Модель распознавания": "Recognition model",
     "Новая модель скачается при перезапуске: около 1 ГБ, нужен интернет":
         "The new model downloads on restart: about 1 GB, internet required",
