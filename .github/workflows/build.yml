@@ -10,6 +10,7 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Проверка синтаксиса
@@ -53,10 +54,13 @@ jobs:
           python linux/voice_drop.py --test-file /tmp/t.wav --dry-asr --speed 8 | tee /tmp/out.txt
           grep -q 'с\]' /tmp/out.txt
       - name: Сборка deb (Python и библиотеки внутри, ставятся по хешам из lock-файла)
-        run: ./build.sh deb
-      - name: Пакет ставится и работает со своим Python
+        # libportaudio2 нужен проверке окружения в конце tools/build_runtime.py (у пакета он в зависимостях)
         run: |
           sudo apt-get update -q
+          sudo apt-get install -y libportaudio2
+          ./build.sh deb
+      - name: Пакет ставится и работает со своим Python
+        run: |
           sudo apt-get install -y ./dist/voice-drop_*_amd64.deb
           /usr/lib/voice-drop/python/bin/python3 /usr/lib/voice-drop/voice_drop.py --test-file /tmp/t.wav --dry-asr --speed 8 | tee /tmp/out.txt
           grep -q 'с\]' /tmp/out.txt
@@ -67,6 +71,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Проверка синтаксиса PowerShell
@@ -110,9 +115,15 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           $setup = (Get-Item dist\VoiceDrop-Setup-*.exe).FullName
-          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log" -PassThru
+          # не -Wait: он ждал бы и саму программу, которую установщик запускает в конце
+          $null = $p.Handle
+          if (-not $p.WaitForExit(300000)) { Write-Host 'Установщик не завершился за 5 минут'; Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 50; exit 1 }
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 50; exit 1 }
           $app = "$env:LOCALAPPDATA\Programs\Voice Drop"
+          Start-Sleep 15
+          Get-ChildItem "$env:LOCALAPPDATA\voice-drop" -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Tail 30 -Encoding UTF8 }
+          if (-not (Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app\*" })) { Write-Host 'Программа не запустилась после установки'; exit 1 }
           foreach ($dir in 'Startup', 'Programs') {
             if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath($dir)) 'Voice Drop.lnk'))) { Write-Host "Нет ярлыка: $dir"; exit 1 }
           }
