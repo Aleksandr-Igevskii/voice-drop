@@ -13,9 +13,10 @@ Voice Drop recognizes Russian speech. It works on Windows 10 and 11 (64-bit).
 Run `VoiceDrop-Setup-<version>.exe` (from the [Releases](https://github.com/Aleksandr-Igevskii/voice-drop/releases/latest) page)
 and follow the wizard.
 
-The installer finds Python 3.10–3.13 by itself. If there is no Python, it installs Python 3.12 with `winget`, or downloads it from python.org if winget is missing.
-Then it creates an environment in `%LOCALAPPDATA%\voice-drop`, downloads the model (about 1 GB, once)
-and adds the app to startup and the Start menu. No administrator rights needed.
+Python and all libraries are inside the installer. It puts the app in `%LOCALAPPDATA%\Programs\Voice Drop`
+and adds it to startup and the Start menu. No administrator rights needed.
+On the first launch the app downloads the model once (about 850 MB) into `%LOCALAPPDATA%\voice-drop\models`;
+the tooltip of the tray drop shows the progress.
 
 ## Usage
 
@@ -63,7 +64,9 @@ automatically (it stays next to it as `args.txt.old`).
 | `paste: shift+insert` | `--paste shift+insert` | a different paste shortcut (Ctrl+V by default) |
 | `key: f13` | `--key f13` | a different key: `scrolllock`, `pause`, `rctrl`, `ralt`, `apps`, `f1`–`f15` |
 | `model: gigaam-v3-e2e-ctc` | `--model gigaam-v3-e2e-ctc` | slightly faster, slightly less accurate |
+| `model: gigaam-v4-e2e-rnnt` | `--model gigaam-v4-e2e-rnnt` | GigaAM v4: Russian and English, slightly faster than v3, but weaker punctuation; `gigaam-v4-e2e-ctc` punctuates better |
 | `model: gigaam-multilingual-ctc` | `--model gigaam-multilingual-ctc` | Russian + English, Kazakh, Kyrgyz, Uzbek (no punctuation) |
+| `model: gigaam-v3-e2e-rnnt-int8` | `--model gigaam-v3-e2e-rnnt-int8` | compressed model: a 4 times smaller download, a third of the memory, faster; `-int8` can be added to the name of any model in this table |
 | `keep_mic_open: true` | `--keep-mic-open` | the microphone is always open: no delay at the start of recording |
 | `device: "USB Mic"` | `--device N` | choose a microphone by number or name; quote names with spaces: `--device "USB Mic"` |
 | `beep: true` | `--beep` | beep at the start and end of recording (off by default) |
@@ -75,7 +78,7 @@ automatically (it stays next to it as `args.txt.old`).
 | `audio_timeout: 30` | `--audio-timeout 30` | how many seconds to wait for the sound system before showing an error (15 by default) |
 
 To list microphones:
-`%LOCALAPPDATA%\voice-drop\venv\Scripts\python.exe %LOCALAPPDATA%\voice-drop\voice_drop_win.py --list-devices`
+`"%LOCALAPPDATA%\Programs\Voice Drop\python\python.exe" "%LOCALAPPDATA%\Programs\Voice Drop\voice_drop_win.py" --list-devices`
 
 ## Limitations
 

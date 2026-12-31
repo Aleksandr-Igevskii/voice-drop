@@ -4,6 +4,28 @@ What’s new in each version of Voice Drop. The Russian [CHANGELOG.md](CHANGELOG
 holds the same sections in English. The app shows the English section in the “What’s new” window when the
 interface language is English, and the GitHub release page shows both.
 
+## [1.8.0] — 2026-12-31
+
+### New
+
+- **Installs without downloading Python or libraries.** Everything is inside the installer. The internet is needed once:
+  on the first launch the app downloads the recognition model (about 850 MB).
+- **“Models” tab in the settings.** See which models are downloaded, which are not, and which are only partly downloaded.
+  Download a model, resume it from where it stopped, or delete it.
+- **GigaAM v4.** Two new models to choose from: Russian and English, slightly faster than v3. RNNT punctuates
+  noticeably worse than v3, CTC does better than RNNT. v3 stays the default.
+- **Compressed int8 models.** Every model now has an int8 variant: a 215–240 MB download instead of 850–900, about
+  a third of the memory, and faster recognition. The text may differ slightly, so the regular model stays the default.
+
+### Changed
+
+- A lost connection no longer restarts the model download: it continues from the same place. The tray drop shows the progress.
+- A model you already have is still used, with no new download.
+- Linux: the package is now only for 64-bit Intel and AMD computers (`amd64`). The old Python environment
+  in your home folder (about 200 MB) is removed automatically.
+- Windows: uninstalling the app also deletes the models it downloaded.
+- Windows: if the microphone fails to open, the reason is written to the log.
+
 ## [1.7.0] — 2026-12-30
 
 ### New

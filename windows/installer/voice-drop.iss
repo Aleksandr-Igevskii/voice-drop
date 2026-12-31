@@ -2,10 +2,10 @@
 ; Сборка: build-installer.bat  или  iscc voice-drop.iss  → ..\..\dist\VoiceDrop-Setup-<версия>.exe
 ; Версия берётся из файла VERSION в корне проекта (или /DAppVersion=...).
 ;
-; Ставится без прав администратора. Копирует файлы в %LOCALAPPDATA%\Programs\Voice Drop,
-; затем скрыто (без окна консоли) запускает install.ps1 -ProgressFile, который ставит Python
-; с python.org (если его нет), создаёт окружение в %LOCALAPPDATA%\voice-drop, скачивает модель
-; (~1 ГБ) и создаёт ярлыки. Ход работы показывается полосой прогресса мастера установки.
+; Ставится без прав администратора в %LOCALAPPDATA%\Programs\Voice Drop. Python и библиотеки лежат
+; внутри установщика (..\..\dist\runtime-windows, собирает tools\build_runtime.py), при установке
+; ничего не скачивается. Модель (~850 МБ) скачивает сама программа при первом запуске
+; в %LOCALAPPDATA%\voice-drop\models.
 
 #ifndef AppVersion
   #define VerFile FileOpen(AddBackslash(SourcePath) + "..\..\VERSION")
@@ -17,6 +17,10 @@
   #undef VerFile
 #endif
 #define AppName "Voice Drop"
+#define Runtime "..\..\dist\runtime-windows"
+#if !FileExists(AddBackslash(SourcePath) + Runtime + "\pythonw.exe")
+  #error Нет окружения Python: выполните в корне проекта  python tools\build_runtime.py dist\runtime-windows
+#endif
 
 [Setup]
 AppId={{9D5933DC-6B6B-43EF-93F8-AE2C247F6A5C}
@@ -24,7 +28,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Voice Drop
-AppComments=Голосовой ввод по удержанию CapsLock (GigaAM-v3, локально)
+AppComments=Голосовой ввод по удержанию CapsLock (GigaAM, локально)
 DefaultDirName={localappdata}\Programs\{#AppName}
 DisableDirPage=yes
 ; AppId прежний (LazyDictor): установка заменяет старую запись в «Приложениях», но в новую папку
@@ -49,33 +53,55 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-ru.WelcomeLabel2=Будет установлен [name/ver].%n%nДержите CapsLock и говорите: речь распознаётся прямо на компьютере моделью GigaAM-v3, а текст вставляется туда, где стоит курсор.%n%nВо время установки будут скачаны Python 3.12 (если его нет) и модель распознавания (около 1 ГБ). Нужен интернет, это займёт несколько минут.
+ru.WelcomeLabel2=Будет установлен [name/ver].%n%nДержите CapsLock и говорите: речь распознаётся прямо на компьютере моделью GigaAM, а текст вставляется туда, где стоит курсор.%n%nPython и библиотеки уже внутри. При первом запуске программа один раз скачает модель распознавания (около 850 МБ), дальше интернет не нужен.
 
 [InstallDelete]
 ; файлы старой версии под прежним названием
 Type: filesandordirs; Name: "{localappdata}\Programs\LazyDictor"
+; прежнее окружение целиком: новые библиотеки не должны смешаться со старыми
+Type: filesandordirs; Name: "{app}\python"
+; до версии 1.8 программа и окружение Python ставились в каталог данных
+Type: filesandordirs; Name: "{localappdata}\voice-drop\venv"
+Type: filesandordirs; Name: "{localappdata}\voice-drop\__pycache__"
+Type: files; Name: "{localappdata}\voice-drop\voice_drop_*.py"
+Type: files; Name: "{localappdata}\voice-drop\fetch_model.py"
+Type: files; Name: "{localappdata}\voice-drop\voice-drop.ico"
+Type: files; Name: "{localappdata}\voice-drop\VERSION"
+Type: files; Name: "{localappdata}\voice-drop\install-log.txt"
+Type: files; Name: "{app}\install.ps1"
+Type: files; Name: "{app}\fetch_model.py"
+Type: filesandordirs; Name: "{app}\requirements"
 
 [Files]
+Source: "prepare.ps1"; Flags: dontcopy
+Source: "{#Runtime}\*"; DestDir: "{app}\python"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\voice_drop_win.py"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\fetch_model.py";    DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\core\voice_drop_core.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\core\voice_drop_models.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\core\voice_drop_settings.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\core\voice_drop_i18n.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\VERSION";            DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\requirements\windows.lock"; DestDir: "{app}\requirements"; Flags: ignoreversion
-Source: "..\..\requirements\windows.in";   DestDir: "{app}\requirements"; Flags: ignoreversion
-Source: "..\install.ps1";       DestDir: "{app}"; Flags: ignoreversion
 Source: "..\uninstall.ps1";     DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md";         DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.en.md";      DestDir: "{app}"; Flags: ignoreversion
 Source: "voice-drop.ico";       DestDir: "{app}"; Flags: ignoreversion
 
+[Icons]
+; ярлык автозапуска программа сама убирает, если автозапуск выключен в настройках
+Name: "{userprograms}\Voice Drop"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\voice_drop_win.py"""; \
+  WorkingDir: "{app}"; IconFilename: "{app}\voice-drop.ico"; Comment: "Держите CapsLock и говорите"
+Name: "{userstartup}\Voice Drop"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\voice_drop_win.py"""; \
+  WorkingDir: "{app}"; IconFilename: "{app}\voice-drop.ico"; Comment: "Держите CapsLock и говорите"
+
 [Run]
-Filename: "{localappdata}\voice-drop\venv\Scripts\pythonw.exe"; \
-  Parameters: """{localappdata}\voice-drop\voice_drop_win.py"""; \
-  WorkingDir: "{localappdata}\voice-drop"; Description: "Запустить Voice Drop"; \
-  Flags: postinstall nowait; Check: SetupOk
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\voice_drop_win.py"""; WorkingDir: "{app}"; \
+  Description: "Запустить Voice Drop"; Flags: postinstall nowait
 ; без skipifsilent: при обновлении из программы (VoiceDrop-Setup-*.exe /SILENT) она запустится снова
+
+[UninstallDelete]
+; байт-код, который Python мог создать рядом с программой
+Type: filesandordirs; Name: "{app}\__pycache__"
+Type: filesandordirs; Name: "{app}\python"
 
 [UninstallRun]
 Filename: "powershell.exe"; \
@@ -83,107 +109,15 @@ Filename: "powershell.exe"; \
   Flags: runhidden waituntilterminated; RunOnceId: "Voice DropCleanup"
 
 [Code]
+{ До удаления старых файлов и копирования новых: остановить программу, иначе её файлы заняты. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  SetupResult: Integer;   { -1: не запускалась, 0: успех, иначе код ошибки }
-
-function SetupOk: Boolean;
+  ResultCode: Integer;
 begin
-  Result := SetupResult = 0;
-end;
-
-function InitializeSetup: Boolean;
-begin
-  SetupResult := -1;
-  Result := True;
-end;
-
-{ Читает «процент|текст» из файла (UTF-8 с BOM). }
-function ReadState(const FileName: String; var Pct: Integer; var Text: String): Boolean;
-var
-  Lines: TArrayOfString;
-  P: Integer;
-begin
-  Result := False;
-  if not LoadStringsFromFile(FileName, Lines) then Exit;
-  if GetArrayLength(Lines) = 0 then Exit;
-  P := Pos('|', Lines[0]);
-  if P = 0 then Exit;
-  Pct := StrToIntDef(Copy(Lines[0], 1, P - 1), Pct);
-  Text := Copy(Lines[0], P + 1, Length(Lines[0]));
-  Result := True;
-end;
-
-procedure RunSetupScript;
-var
-  Page: TOutputProgressWizardPage;
-  ProgressFile, DoneFile, LogFile, Params, Text, Msg, LastText: String;
-  Pct, LastPct, Code, ResultCode, IdleTicks: Integer;
-begin
-  ProgressFile := ExpandConstant('{tmp}\voice-drop-progress.txt');
-  DoneFile := ProgressFile + '.done';
-  LogFile := ExpandConstant('{localappdata}\voice-drop\install-log.txt');
-  DeleteFile(ProgressFile);
-  DeleteFile(DoneFile);
-
-  Page := CreateOutputProgressPage('Настройка Voice Drop',
-    'Скачиваются Python, библиотеки и модель распознавания. Это займёт несколько минут.');
-  Page.SetText('Запуск...', '');
-  Page.SetProgress(0, 100);
-  Page.Show;
-  try
-    Params := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' +
-      ExpandConstant('{app}\install.ps1') + '" -NoStart -ProgressFile "' + ProgressFile + '"';
-    if not Exec('powershell.exe', Params, ExpandConstant('{app}'), SW_HIDE, ewNoWait, ResultCode) then
-    begin
-      SetupResult := 2;
-      Msg := 'Не удалось запустить PowerShell: ' + SysErrorMessage(ResultCode);
-    end
-    else
-    begin
-      Pct := 0; LastPct := -1; LastText := '';
-      IdleTicks := 0;
-      while not FileExists(DoneFile) do
-      begin
-        if ReadState(ProgressFile, Pct, Text) and ((Pct <> LastPct) or (Text <> LastText)) then
-        begin
-          Page.SetText(Text, '');
-          Page.SetProgress(Pct, 100);
-          LastPct := Pct; LastText := Text;
-          IdleTicks := 0;
-        end;
-        { без изменений 20 минут: считаем, что настройка зависла }
-        IdleTicks := IdleTicks + 1;  { один шаг цикла ≈ 200 мс }
-        if IdleTicks > 20 * 60 * 5 then
-        begin
-          SetupResult := 3;
-          Msg := 'Настройка не отвечает больше 20 минут.';
-          Break;
-        end;
-        Sleep(200);
-        Page.SetProgress(LastPct, 100);  { обрабатывает сообщения окна, мастер не «замерзает» }
-      end;
-      if SetupResult < 0 then
-      begin
-        Code := 1; Msg := '';
-        Sleep(300);
-        if ReadState(DoneFile, Code, Msg) then SetupResult := Code else SetupResult := 1;
-      end;
-    end;
-  finally
-    Page.Hide;
-  end;
-
-  if SetupResult <> 0 then
-  begin
-    if MsgBox('Настройка Voice Drop не завершилась.' + #13#10#13#10 + Msg + #13#10#13#10 +
-              'Проверьте подключение к интернету и запустите установщик снова.' + #13#10 +
-              'Открыть журнал установки?', mbError, MB_YESNO) = IDYES then
-      ShellExec('open', LogFile, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
-  end;
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-    RunSetupScript;
+  Result := '';
+  ExtractTemporaryFile('prepare.ps1');
+  if not Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' +
+      ExpandConstant('{tmp}\prepare.ps1') + '" -App "' + ExpandConstant('{app}') + '"', '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('prepare.ps1 не запустился: ' + SysErrorMessage(ResultCode));
 end;

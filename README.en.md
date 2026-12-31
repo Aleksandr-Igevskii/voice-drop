@@ -17,11 +17,11 @@ Download the installer from the [Releases](../../releases/latest) page.
 - **Windows 10 and 11:** run `VoiceDrop-Setup-<version>.exe`. No administrator rights needed.
 - **Ubuntu / Kubuntu 24.04+:**
   ```bash
-  sudo apt install "$(ls -t "$(xdg-user-dir DOWNLOAD)"/voice-drop_*_all.deb | head -1)"
+  sudo apt install "$(ls -t "$(xdg-user-dir DOWNLOAD)"/voice-drop_*_amd64.deb | head -1)"
   ```
   Then log out and log back in.
 
-On the first launch the app downloads the model once (about 1 GB). After that no internet is needed.
+Everything the app needs is inside. On the first launch it downloads the model once (about 850 MB). After that no internet is needed.
 
 ## Usage
 
@@ -37,6 +37,7 @@ Its menu has the settings, update check and log.
 ## Settings
 
 Drop menu → “Settings…”: microphone, key, model, paste method, interface language (Russian or English).
+The “Models” tab shows which models are downloaded and lets you download, resume or delete them.
 Everything is stored in `config.yaml`, which you can also edit by hand. Keys and details:
 [Linux](linux/README.en.md) · [Windows](windows/README.en.md).
 
@@ -52,7 +53,7 @@ other programs of your user can too; see the [Linux README](linux/README.en.md#s
 ```bash
 pip install ruff pytest numpy pyyaml
 ruff check . && pytest -q
-./build.sh deb site        # package and landing page in dist/
+./build.sh deb site        # package (Python and libraries included) and landing page in dist/
 ```
 
 `core/` is the shared code, `linux/` and `windows/` hold the platform code and installers, `web/` is the landing

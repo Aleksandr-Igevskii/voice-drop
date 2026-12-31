@@ -1,6 +1,6 @@
 """
 Общая часть Voice Drop для Linux и Windows: нарезка записи на фразы по паузам,
-распознавание моделью GigaAM-v3 (onnx-asr), сессия диктовки, файл настроек (config.yaml)
+распознавание моделью GigaAM (onnx-asr), сессия диктовки, файл настроек (config.yaml)
 и режим проверки на WAV-файле.
 
 Лежит рядом с voice_drop.py / voice_drop_win.py (в пакете и в установке),
@@ -18,6 +18,7 @@ import time
 
 import numpy as np
 
+import voice_drop_models as models
 from voice_drop_i18n import get_lang, tr
 
 log = logging.getLogger("voice-drop")
@@ -106,9 +107,15 @@ class Recognizer:
             return
         import onnx_asr
 
-        log.info("Загружаю модель %s (первый запуск скачивает её с Hugging Face)…", model_name)
+        # свои модели (см. voice_drop_models) грузим из каталога, без обращений к сети;
+        # заданную вручную другую модель onnx-asr скачивает сам
+        path = None
+        if name := models.managed_name(model_name, quantization):
+            path = models.download(name)
+            model_name, quantization = models.onnx_asr_args(name)
+        log.info("Загружаю модель %s%s…", model_name, f" ({quantization})" if quantization else "")
         t = time.time()
-        self.model = onnx_asr.load_model(model_name, quantization=quantization)
+        self.model = onnx_asr.load_model(model_name, path, quantization=quantization)
         self.model.recognize(np.zeros(16000, dtype=np.float32), sample_rate=16000)  # прогрев
         log.info("Модель готова за %.1f с", time.time() - t)
 
@@ -120,6 +127,55 @@ class Recognizer:
             text = self.model.recognize(audio.astype(np.float32), sample_rate=sr)
             log.debug("ASR %.1f с аудио за %.2f с: %r", len(audio) / sr, time.time() - t, text)
         return (text or "").strip()
+
+
+def download_error_text(e: models.DownloadError) -> str:
+    return {"network": tr("нет связи с huggingface.co"), "disk": tr("не хватает места на диске"),
+            "file": tr("файл не записался или повреждён")}[e.kind]
+
+
+def prepare_model(name: str, quantization: str | None, report, notify, sleep=time.sleep) -> None:
+    """Скачивает модель, если её нет (первый запуск, новая модель в настройках), или докачивает.
+
+    report(текст) — строка состояния в меню капли, notify(ключ перевода, **подстановки) — уведомление.
+    Нет сети — ждём и продолжаем с того же места; другие ошибки — RuntimeError с понятным текстом.
+    """
+    name = models.managed_name(name, quantization)
+    if name is None or models.local_path(name):
+        return
+    total = models.total_size(name) >> 20
+    log.info("Модели %s нет на диске, скачиваю (%d МБ)", name, total)
+    notify("Скачиваю модель распознавания ({total} МБ). Ход показывает капля в трее.", total=total)
+    speed = models.Speed()
+    shown = [0.0]
+
+    def on_progress(done, size):
+        v = speed(done) / 2**20
+        if time.monotonic() - shown[0] < 1.0:
+            return
+        shown[0] = time.monotonic()
+        report(tr("Скачиваю модель: {done} из {total} МБ ({pct}%), {speed} МБ/с", done=done >> 20,
+                  total=size >> 20, pct=done * 100 // size, speed=f"{v:.1f}"))
+
+    delay = 30.0
+    warned = False
+    while True:
+        try:
+            models.download(name, on_progress)
+            log.info("Модель %s скачана", name)
+            report(tr("Загрузка модели…"))
+            return
+        except models.DownloadError as e:
+            text = download_error_text(e)
+            log.warning("Модель не скачалась: %s (%s)", text, e)
+            if e.kind != "network":
+                raise RuntimeError(tr("Модель не скачалась: {why}", why=text)) from e
+            report(tr("Модель не скачалась: {why}. Жду связи", why=text))
+            if not warned:
+                notify("Модель не скачалась: нет связи с huggingface.co. Продолжу, когда она появится.")
+                warned = True
+            sleep(delay)
+            delay = min(300.0, delay * 2)
 
 
 # ======================================================================== сессия диктовки
@@ -502,10 +558,17 @@ def refresh_portaudio(sd) -> None:
 # ======================================================================== окно настроек
 MODELS = [
     ("gigaam-v3-e2e-rnnt", "GigaAM v3 с пунктуацией, точнее (по умолчанию)"),
+    ("gigaam-v3-e2e-rnnt-int8", "GigaAM v3 с пунктуацией, точнее, int8"),
     ("gigaam-v3-e2e-ctc", "GigaAM v3 с пунктуацией, быстрее"),
+    ("gigaam-v3-e2e-ctc-int8", "GigaAM v3 с пунктуацией, быстрее, int8"),
+    ("gigaam-v4-e2e-rnnt", "GigaAM v4 RNNT, рус. и англ. (пунктуация слабее, чем у v3)"),
+    ("gigaam-v4-e2e-rnnt-int8", "GigaAM v4 RNNT, рус. и англ., int8"),
+    ("gigaam-v4-e2e-ctc", "GigaAM v4 CTC, рус. и англ. (пунктуация лучше, чем у v4 RNNT)"),
+    ("gigaam-v4-e2e-ctc-int8", "GigaAM v4 CTC, рус. и англ., int8"),
     ("gigaam-multilingual-ctc", "Многоязычная: рус., англ., каз., кирг., узб. (без пунктуации)"),
+    ("gigaam-multilingual-ctc-int8", "Многоязычная, int8 (без пунктуации)"),
 ]
-MODEL_HINT = "Новая модель скачается при перезапуске: около 1 ГБ, нужен интернет"
+MODEL_HINT = "Если выбрать модель, которая ещё не скачана, она скачается после сохранения"
 SETTINGS_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice_drop_settings.py")
 
 
@@ -524,6 +587,15 @@ def choice_field(fid: str, label: str, key: str, options, value, default, restar
         options.append([value, str(value)])  # значение задано вручную в файле настроек
     return {"id": fid, "type": "choice", "label": tr(label), "key": key, "default": default,
             "options": options, "value": value, "restart": restart, "hint": tr(hint) if hint else None}
+
+
+def models_field(value: str, quantization: str | None, default: str) -> dict:
+    """Вкладка «Модели»: выбор модели, состояние каждой, скачать / докачать / удалить.
+    loaded — модель, с которой программа работает сейчас: удалять её нельзя."""
+    name = models.managed_name(value, quantization)
+    f = choice_field("model", "Модель распознавания", "model", MODELS, name or value, default, restart=True,
+                     hint=MODEL_HINT)
+    return {**f, "type": "models", "loaded": name}
 
 
 def flag_field(fid: str, label: str, key: str, value: bool, restart=False) -> dict:
@@ -547,6 +619,8 @@ def settings_to_config(fields: list[dict], values: dict) -> tuple[dict, set]:
             changes["source"] = val if kind == "source" and val else None
         else:
             changes[f["key"]] = v
+            if f["type"] == "models":  # сжатие входит в имя модели; отдельный ключ относился к прежней
+                changes["quantization"] = None
     return changes, changed
 
 

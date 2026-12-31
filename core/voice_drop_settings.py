@@ -13,10 +13,15 @@
                 {"id": "mic", "type": "choice", "label": "Микрофон",
                  "options": [["", "Системный по умолчанию"], ["source:usb", "USB Mic"]],
                  "value": "", "restart": false, "hint": "..."},
+                {"id": "model", "type": "models", "label": "Модель", "options": [["gigaam-…", "GigaAM…"]],
+                 "value": "gigaam-…", "loaded": "gigaam-…"},   (вкладка «Модели»)
                 {"id": "beep", "type": "bool", "label": "Звуковые сигналы", "value": false}]}
 
 После «Сохранить» печатает в stdout {"values": {"mic": "...", "beep": true}} и завершается с кодом 0.
 «Отмена» или закрытие окна: код 1 и пустой stdout. Сами параметры записывает основная программа.
+
+Модели на вкладке «Модели» окно скачивает и удаляет само, сразу по кнопке (voice_drop_models).
+Закрытие окна останавливает скачивание; скачанная часть остаётся, и потом её можно докачать.
 """
 from __future__ import annotations
 
@@ -24,8 +29,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import voice_drop_models as models  # noqa: E402
 from voice_drop_i18n import set_lang, tr  # noqa: E402
 
 
@@ -38,7 +45,7 @@ def normalize(form: dict) -> dict:
     fields = []
     for f in form.get("fields", []):
         f = dict(f)
-        if f.get("type") == "choice":
+        if f.get("type") in ("choice", "models"):
             opts = [list(o) for o in f.get("options", [])]
             if not opts:
                 continue
@@ -129,6 +136,255 @@ def parent_alive(pid: int | None) -> bool:
         kernel32.CloseHandle(ctypes.c_void_p(h))
 
 
+MB = 1 << 20
+
+
+def model_state_text(state: str, done: int, total: int, loaded: bool) -> str:
+    if state == models.READY:
+        text = tr("Скачана, {total} МБ", total=total // MB)
+        return text + (". " + tr("Используется сейчас") if loaded else "")
+    if state == models.PARTIAL:
+        return tr("Скачана не до конца: {done} из {total} МБ", done=done // MB, total=total // MB)
+    return tr("Не скачана, {total} МБ", total=total // MB)
+
+
+def download_error_text(kind: str) -> str:
+    return {"network": tr("Нет связи с huggingface.co. Скачанное сохранено, можно докачать позже"),
+            "disk": tr("Не хватает места на диске"),
+            "file": tr("Файл не записался или повреждён. Попробуйте ещё раз")}[kind]
+
+
+# Пиктограммы кнопок (SVG 20×20, рисует Tk 8.7 и новее). Без поддержки SVG кнопки остаются с текстом.
+ICONS = {
+    "get": '<path d="M10 2.5v9.5M5.8 8l4.2 4.2L14.2 8M3 13.5v3.5h14v-3.5"/>',
+    "resume": '<path d="M16.8 10a6.8 6.8 0 1 1-2-4.8M17 2v3.6h-3.6M10 6.5v6M7.4 10l2.6 2.6 2.6-2.6"/>',
+    "stop": '<path d="M5 5h10v10H5z" fill="{color}"/>',
+    "remove": '<path d="M3 5h14M7.5 5V2.8h5V5M4.8 5l.9 12.2h8.6L15.2 5M8.3 8.2v5.8M11.7 8.2v5.8"/>',
+}
+ICON_COLORS = {"normal": "#333333", "disabled": "#b0b0b0"}
+
+
+def make_icons(root) -> dict:
+    """{название: (обычная, неактивная)} или пустой словарь, если Tk не умеет SVG."""
+    import tkinter as tk
+
+    size = max(16, round(20 * float(root.tk.call("tk", "scaling")) / 1.333))
+    out = {}
+    try:
+        for name, body in ICONS.items():
+            out[name] = tuple(tk.PhotoImage(master=root, format=f"svg -scaletoheight {size}", data=(
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none" '
+                f'stroke="{color}" stroke-width="1.6">{body.format(color=color)}</svg>'))
+                for color in ICON_COLORS.values())
+    except tk.TclError:
+        return {}
+    return out
+
+
+class Tooltip:
+    """Подсказка у кнопки: при наведении мыши и при переходе на неё клавишей Tab."""
+
+    def __init__(self, widget):
+        self.widget, self.text, self.tip, self.timer = widget, "", None, None
+        widget.bind("<Enter>", self._plan, add="+")
+        widget.bind("<FocusIn>", self._plan, add="+")
+        for event in ("<Leave>", "<FocusOut>", "<ButtonPress>", "<Unmap>", "<Destroy>"):
+            widget.bind(event, self.hide, add="+")
+
+    def set(self, text: str) -> None:
+        if text == self.text:
+            return
+        self.text = text
+        if self.tip is not None:
+            self.show()
+
+    def _plan(self, _event=None) -> None:
+        self.hide()
+        self.timer = self.widget.after(400, self.show)
+
+    def show(self) -> None:
+        import tkinter as tk
+
+        self.hide()
+        self.tip = tk.Toplevel(self.widget)
+        self.tip.wm_overrideredirect(True)
+        self.tip.attributes("-topmost", True)
+        tk.Label(self.tip, text=self.text, background="#ffffe1", foreground="#222", relief="solid", borderwidth=1,
+                 padx=6, pady=3).pack()
+        self.tip.update_idletasks()
+        w = self.widget
+        x = w.winfo_rootx() + w.winfo_width() - self.tip.winfo_reqwidth()  # влево от кнопки: справа край окна
+        self.tip.wm_geometry(f"+{max(0, x)}+{w.winfo_rooty() + w.winfo_height() + 4}")
+
+    def hide(self, _event=None) -> None:
+        if self.timer is not None:
+            self.widget.after_cancel(self.timer)
+            self.timer = None
+        if self.tip is not None:
+            self.tip.destroy()
+            self.tip = None
+
+
+class ModelsTab:
+    """Вкладка «Модели»: выбор модели и для каждой состояние и кнопки-значки
+    «Скачать» / «Докачать» / «Остановить» / «Удалить» с подсказками.
+
+    Одновременно скачивается одна модель, в отдельном потоке; окно опрашивает его по таймеру.
+    """
+
+    def __init__(self, parent, field: dict):
+        import tkinter as tk
+        from tkinter import ttk
+
+        self.field = field
+        self.var = tk.StringVar(value=field["value"])
+        self.root = parent.winfo_toplevel()
+        self.rows: dict[str, dict] = {}
+        self.active: str | None = None  # что скачивается
+        self.stop = threading.Event()
+        self.progress = (0, 1, 0.0)
+        self.result: str | None = None  # "" — готово, "stopped" или вид ошибки
+        self.thread: threading.Thread | None = None
+
+        self.icons = make_icons(self.root)
+        parent.columnconfigure(0, weight=1)
+        for i, (name, label) in enumerate(field["options"]):
+            ttk.Radiobutton(parent, text=label, value=name, variable=self.var).grid(
+                row=i, column=0, sticky="w", pady=3)
+            info = ttk.Frame(parent)
+            info.grid(row=i, column=1, sticky="ew", padx=(16, 12))
+            info.columnconfigure(0, weight=1)
+            state = ttk.Label(info, foreground="#666")
+            state.grid(row=0, column=0, sticky="w")
+            bar = ttk.Progressbar(info, maximum=1000)
+            bar.grid(row=1, column=0, sticky="ew")
+            bar.grid_remove()
+            get = ttk.Button(parent, command=lambda n=name: self.toggle(n))
+            get.grid(row=i, column=2, padx=(0, 4), pady=2)
+            remove = ttk.Button(parent, command=lambda n=name: self.delete(n))
+            remove.grid(row=i, column=3, pady=2)
+            self.rows[name] = {"state": state, "bar": bar, "get": get, "remove": remove, "label": label, "error": "",
+                               "get_tip": Tooltip(get), "remove_tip": Tooltip(remove)}
+        if field.get("hint"):
+            ttk.Label(parent, text=field["hint"], foreground="#666").grid(
+                row=len(self.rows), column=0, columnspan=4, sticky="w", pady=(8, 0))
+        self.refresh()
+
+    def _button(self, row: dict, which: str, icon: str, text: str, tip: str, enabled: bool = True) -> None:
+        button = row[which]
+        if self.icons:
+            normal, disabled = self.icons[icon]
+            button.configure(image=(normal, "disabled", disabled), text=text)
+        else:
+            button.configure(text=text)
+        button.state(["!disabled" if enabled else "disabled"])
+        button.grid()
+        row[which + "_tip"].set(tip)
+
+    def value(self) -> str:
+        return self.var.get()
+
+    def refresh(self) -> None:
+        for name, row in self.rows.items():
+            if name not in models.FILES:  # задана вручную в файле настроек: её файлами ведает onnx-asr
+                row["state"].configure(text=tr("Задана в файле настроек"))
+                row["get"].grid_remove()
+                row["remove"].grid_remove()
+                continue
+            loaded = name == self.field.get("loaded")
+            if name == self.active:
+                done, total, speed = self.progress
+                row["state"].configure(text=tr("Скачиваю: {done} из {total} МБ, {speed} МБ/с", done=done // MB,
+                                               total=total // MB, speed=f"{speed / MB:.1f}"))
+                row["bar"].configure(value=1000 * done / total)
+                row["bar"].grid()
+                self._button(row, "get", "stop", tr("Остановить"), tr("Остановить. Скачанное сохранится"))
+                row["remove"].grid_remove()
+                continue
+            state, done, total = models.status(name)
+            row["bar"].grid_remove()
+            row["state"].configure(text=row["error"] or model_state_text(state, done, total, loaded),
+                                   foreground="#b3261e" if row["error"] else "#666")
+            if state == models.READY:
+                row["get"].grid_remove()
+            elif state == models.PARTIAL:
+                self._button(row, "get", "resume", tr("Докачать"),
+                             tr("Докачать: осталось {mb} МБ", mb=(total - done) // MB), not self.active)
+            else:
+                self._button(row, "get", "get", tr("Скачать"), tr("Скачать, {mb} МБ", mb=total // MB), not self.active)
+            if state == models.MISSING:
+                row["remove"].grid_remove()
+            else:
+                tip = (tr("Нельзя удалить: модель используется сейчас") if loaded
+                       else tr("Удалить, освободится {mb} МБ", mb=done // MB))
+                self._button(row, "remove", "remove", tr("Удалить"), tip, not loaded)
+
+    def toggle(self, name: str) -> None:
+        if self.active:
+            self.stop.set()
+            return
+        self.active, self.result, self.stop = name, None, threading.Event()
+        self.rows[name]["error"] = ""
+        self.progress = (models.downloaded_bytes(name), models.total_size(name), 0.0)
+        self.thread = threading.Thread(target=self._download, args=(name, self.stop), daemon=True)
+        self.thread.start()
+        self.refresh()
+        self.root.after(200, self._poll)
+
+    def _download(self, name: str, stop: threading.Event) -> None:
+        speed = models.Speed()
+
+        def on_progress(done, total):
+            self.progress = (done, total, speed(done))
+        try:
+            models.download(name, on_progress, stop)
+            self.result = ""
+        except models.DownloadStopped:
+            self.result = "stopped"
+        except models.DownloadError as e:
+            print(f"{name}: {e}", file=sys.stderr)
+            self.result = e.kind
+        except Exception as e:  # noqa: BLE001 — иначе строка навсегда осталась бы в состоянии «Скачиваю»
+            print(f"{name}: {e!r}", file=sys.stderr)
+            self.result = "file"
+
+    def _poll(self) -> None:
+        name = self.active
+        if name is None:
+            return
+        if self.result is None:
+            self.refresh()
+            self.root.after(300, self._poll)
+            return
+        if self.result not in ("", "stopped"):
+            self.rows[name]["error"] = download_error_text(self.result)
+        self.active = None
+        self.refresh()
+
+    def delete(self, name: str) -> None:
+        from tkinter import messagebox
+
+        state, done, total = models.status(name)
+        text = tr("Удалить модель «{label}»? Освободится {mb} МБ. Понадобится снова — её можно скачать ещё раз.",
+                  label=self.rows[name]["label"], mb=done // MB)
+        path = models.local_path(name)
+        if path and path != models.model_dir(name):
+            text += "\n\n" + tr("Модель лежит в общем кэше Hugging Face: ею могут пользоваться и другие программы.")
+        if not messagebox.askyesno(tr("Удалить модель"), text, parent=self.root, default="no", icon="question"):
+            return
+        self.rows[name]["error"] = ""
+        try:
+            models.delete(name)
+        except OSError as e:
+            self.rows[name]["error"] = tr("Не удалось удалить: {e}", e=e)
+        self.refresh()
+
+    def close(self) -> None:
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join(2)
+
+
 def run(form: dict) -> dict | None:
     """Показывает окно; возвращает {id: значение} после «Сохранить» или None после «Отмены»."""
     import tkinter as tk
@@ -144,14 +400,31 @@ def run(form: dict) -> dict | None:
     except tk.TclError:
         pass
 
-    frame = ttk.Frame(root, padding=(18, 16, 18, 12))
-    frame.grid(sticky="nsew")
-    frame.columnconfigure(1, weight=1)
+    outer = ttk.Frame(root, padding=(18, 16, 18, 12))
+    outer.grid(sticky="nsew")
+    outer.columnconfigure(0, weight=1)
     getters: dict = {}
+    models_tab = None
+    models_field = next((f for f in form["fields"] if f["type"] == "models"), None)
+    if models_field:
+        tabs = ttk.Notebook(outer)
+        tabs.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
+        frame = ttk.Frame(tabs, padding=(14, 12, 14, 12))
+        tabs.add(frame, text=tr("Основные"))
+        page = ttk.Frame(tabs, padding=(14, 14, 14, 12))
+        tabs.add(page, text=tr("Модели"))
+        models_tab = ModelsTab(page, models_field)
+        getters[models_field["id"]] = models_tab.value
+    else:
+        frame = ttk.Frame(outer)
+        frame.grid(row=0, column=0, sticky="nsew")
+    frame.columnconfigure(1, weight=1)
     row = 0
     any_restart = False
 
     for f in form["fields"]:
+        if f["type"] == "models":
+            continue
         mark = " *" if f.get("restart") else ""
         any_restart |= bool(f.get("restart"))
         if f["type"] == "choice":
@@ -193,13 +466,11 @@ def run(form: dict) -> dict | None:
             row += 1
 
     if any_restart:
-        ttk.Label(frame, text=tr("* программа перезапустится, чтобы применить"), foreground="#666").grid(
-            row=row, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        row += 1
+        ttk.Label(outer, text=tr("* программа перезапустится, чтобы применить"), foreground="#666").grid(
+            row=1, column=0, sticky="w", pady=(4, 0))
     if form.get("version"):
-        ttk.Label(frame, text=tr("Версия {v}", v=form["version"]), foreground="#666").grid(
-            row=row, column=0, columnspan=2, sticky="w", pady=(4 if any_restart else 10, 0))
-        row += 1
+        ttk.Label(outer, text=tr("Версия {v}", v=form["version"]), foreground="#666").grid(
+            row=2, column=0, sticky="w", pady=(4, 0))
 
     result: dict = {}
 
@@ -210,8 +481,8 @@ def run(form: dict) -> dict | None:
     def cancel(*_):
         root.destroy()
 
-    buttons = ttk.Frame(frame)
-    buttons.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+    buttons = ttk.Frame(outer)
+    buttons.grid(row=3, column=0, sticky="ew", pady=(14, 0))
     buttons.columnconfigure(1, weight=1)
     if form.get("config_file"):
         file_label = tr("Файл настроек…")
@@ -245,6 +516,8 @@ def run(form: dict) -> dict | None:
 
     root.after(1000, watch_parent)
     root.mainloop()
+    if models_tab is not None:
+        models_tab.close()
     return result.get("values")
 
 

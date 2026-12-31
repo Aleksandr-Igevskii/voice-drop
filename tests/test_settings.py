@@ -288,8 +288,9 @@ def _linux_app(vd, tmp_path, monkeypatch, **args):
     monkeypatch.setattr(vd, "CONFIG_FILE", str(tmp_path / "config.yaml"))
     monkeypatch.setattr(vd, "notify", lambda msg, **kw: None)
     app = vd.App.__new__(vd.App)
-    defaults = dict(device=None, source=None, key="KEY_CAPSLOCK", model="gigaam-v3-e2e-rnnt", paste="shift+insert",
-                    beep=False, no_led=False, trailing_space=True, no_restore_clipboard=False, keep_mic_open=False,
+    defaults = dict(device=None, source=None, key="KEY_CAPSLOCK", model="gigaam-v3-e2e-rnnt",
+                    quantization=None, paste="shift+insert", beep=False, no_led=False, trailing_space=True,
+                    no_restore_clipboard=False, keep_mic_open=False,
                     update_check=True, lang="ru", autostart=True)
     app.args = types.SimpleNamespace(**{**defaults, **args})
     app.sd = FakeSD([], [], -1)
@@ -357,8 +358,8 @@ def _update_app(vd, tmp_path, monkeypatch, sha="ab"):
     monkeypatch.setattr(vd, "notify", lambda msg, **kw: msgs.append(msg.format(**kw) if kw else msg))
     monkeypatch.setattr(vd, "CACHE_DIR", str(tmp_path / "cache"))
     app.updates = types.SimpleNamespace(found={"version": "1.3.0", "sha256": sha, "page": "https://page",
-                                               "url": "https://x/voice-drop_1.3.0_all.deb",
-                                               "name": "voice-drop_1.3.0_all.deb"})
+                                               "url": "https://x/voice-drop_1.3.0_amd64.deb",
+                                               "name": "voice-drop_1.3.0_amd64.deb"})
     app.update_busy = vd.threading.Lock()
     app.update_busy.acquire()
     app.confirmed = []
@@ -376,7 +377,7 @@ def test_linux_update_installs_and_restarts_via_launcher(vd, tmp_path, monkeypat
     monkeypatch.setattr(vd.subprocess, "run",
                         lambda cmd, **kw: cmds.append(cmd) or types.SimpleNamespace(returncode=0, stderr=""))
     app._install_update_thread()
-    assert cmds == [["pkexec", "apt-get", "install", "-y", str(tmp_path / "cache" / "voice-drop_1.3.0_all.deb")]]
+    assert cmds == [["pkexec", "apt-get", "install", "-y", str(tmp_path / "cache" / "voice-drop_1.3.0_amd64.deb")]]
     assert app.restart_calls == [True] and app.confirmed == ["1.3.0"]
     assert not app.update_busy.locked()
 

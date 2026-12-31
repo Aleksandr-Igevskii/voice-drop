@@ -10,28 +10,27 @@ Voice Drop recognizes Russian speech. It works on Kubuntu 24.04 and newer (Plasm
 
 ## Installation
 
-Download `voice-drop_<version>_all.deb` from the
+Download `voice-drop_<version>_amd64.deb` from the
 [Releases](https://github.com/Aleksandr-Igevskii/voice-drop/releases/latest) page and install it:
 
 ```bash
-sudo apt install ./voice-drop_<version>_all.deb
+sudo apt install ./voice-drop_<version>_amd64.deb
 ```
 
 The package puts the app in `/usr/lib/voice-drop`, adds a udev rule for `/dev/uinput`
 and autostart for all users, and adds you to the `input` group. After installation
-**log out and log back in**. On the first launch the app creates a venv in
-`~/.local/share/voice-drop/venv` and downloads the model (~1 GB). To do this in advance
+**log out and log back in**. Python and all libraries are in the package. On the first launch
+the app downloads only the model (~850 MB) into `~/.local/share/voice-drop/models`; the drop menu shows the progress. To do this in advance
 and answer the setup questions (CapsLock, HDMI audio), run `voice-drop-setup` in a terminal.
 
 After you log back in, the app starts automatically and an icon appears in the tray.
 
 What the package and the first launch do:
-- install the packages `python3-venv libportaudio2 wl-clipboard xclip libnotify-bin python3-gi gir1.2-ayatanaappindicator3-0.1`;
-- create a venv in `~/.local/share/voice-drop` and install `onnx-asr`, `sounddevice`, `evdev`;
+- install the packages `libportaudio2 wl-clipboard xclip libnotify-bin python3-gi gir1.2-ayatanaappindicator3-0.1`;
 - add you to the `input` group (to see CapsLock presses) and open access to `/dev/uinput` (a virtual keyboard for inserting text);
 - disable the normal CapsLock action (the `caps:none` layout option), otherwise dictation would turn on capital letters;
 - optionally disable HDMI audio of the built-in sound card (see “Sound hangs” below);
-- download the model (~1 GB, once, from Hugging Face);
+- download the model (~850 MB, once, from Hugging Face);
 - add the app to KDE autostart.
 
 ## Tray icon
@@ -85,7 +84,9 @@ automatically (it stays next to it as `args.old`).
 | `paste: ctrl+v` | `--paste ctrl+v` | if Shift+Insert (the default) doesn’t work in some app |
 | `key: KEY_F12` | `--key KEY_F12` | a different key instead of CapsLock |
 | `model: gigaam-v3-e2e-ctc` | `--model gigaam-v3-e2e-ctc` | slightly faster, slightly less accurate |
+| `model: gigaam-v4-e2e-rnnt` | `--model gigaam-v4-e2e-rnnt` | GigaAM v4: Russian and English, slightly faster than v3, but weaker punctuation; `gigaam-v4-e2e-ctc` punctuates better |
 | `model: gigaam-multilingual-ctc` | `--model gigaam-multilingual-ctc` | Russian + English, Kazakh, Kyrgyz, Uzbek (no punctuation) |
+| `model: gigaam-v3-e2e-rnnt-int8` | `--model gigaam-v3-e2e-rnnt-int8` | compressed model: a 4 times smaller download, a third of the memory, faster; `-int8` can be added to the name of any model in this table |
 | `keep_mic_open: true` | `--keep-mic-open` | the microphone is always open: no delay at the start, but the tray always shows the microphone-in-use icon |
 | `source: NAME` | `--source NAME` | a PipeWire/PulseAudio microphone (`pactl list sources short`); usually chosen in the settings window |
 | `device: "USB Mic"` | `--device N` | choose a microphone by number or name (`voice-drop --list-devices`); quote names with spaces: `--device "USB Mic"` |

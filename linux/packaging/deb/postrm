@@ -2,7 +2,7 @@
 set -e
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
   if command -v udevadm >/dev/null; then udevadm control --reload-rules || true; fi
-  echo "Voice Drop удалён. Окружение и модель пользователей остались в ~/.local/share/voice-drop"
-  echo "и ~/.cache/huggingface; CapsLock вернуть: Параметры системы → Клавиатура → Дополнительно."
+  echo "Voice Drop удалён. Модели пользователей остались в ~/.local/share/voice-drop"
+  echo "(скачанные до версии 1.8 — в ~/.cache/huggingface); CapsLock вернуть: Параметры системы → Клавиатура → Дополнительно."
 fi
 exit 0

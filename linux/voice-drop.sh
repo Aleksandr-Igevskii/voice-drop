@@ -4,7 +4,8 @@
 # этот файл читает сам voice_drop.py.
 LIBDIR="@LIBDIR@"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-VENV="$DATA_HOME/voice-drop/venv"
+APP_DATA="$DATA_HOME/voice-drop"
+PY="$LIBDIR/python/bin/python3"      # Python и библиотеки из пакета
 LOG="${XDG_STATE_HOME:-$HOME/.local/state}/voice-drop.log"
 export VOICE_DROP_LOG="$LOG"
 mkdir -p "$(dirname "$LOG")"
@@ -14,33 +15,31 @@ notify() { command -v notify-send >/dev/null && notify-send -a "Voice Drop" -i v
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/voice-drop.lock"
 flock -n 9 || { echo "Voice Drop уже запущен"; exit 0; }
 
-# Первый запуск: venv и модель ставятся в домашний каталог пользователя.
-# После обновления пакета (версия в метке не совпадает) окружение достраивается без скачивания модели.
-STAMP="$VENV/.voice-drop-ok"
-WANT="$(cat "$LIBDIR/VERSION" 2>/dev/null || echo dev)"
-SETUP_ARGS=()
-if [[ ! -x "$VENV/bin/python" || ! -f "$STAMP" ]]; then
-  MSG="Первый запуск: ставлю зависимости и скачиваю модель (~1 ГБ). Это займёт несколько минут."
-elif [[ "$(cat "$STAMP")" != "$WANT" ]]; then
-  MSG="Обновляю окружение Python до версии $WANT…"
-  SETUP_ARGS=(--skip-model --skip-caps)
-else
-  MSG=""
+# Чужие настройки Python не должны подменять библиотеки из пакета
+unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1
+
+# До версии 1.8 окружение Python собиралось у каждого пользователя. Теперь оно в пакете,
+# старое (около 200 МБ) больше не нужно; его метка означает, что настройка уже пройдена.
+STAMP="$APP_DATA/.setup-ok"
+OLD_VENV="$APP_DATA/venv"
+if [[ -f "$OLD_VENV/.voice-drop-ok" ]]; then
+  touch "$STAMP"
+  rm -rf "$OLD_VENV"
 fi
-if [[ -n "$MSG" ]]; then
+
+# Первый запуск: CapsLock и перенос старых настроек. Модель скачает сама программа, с прогрессом в трее.
+if [[ ! -f "$STAMP" ]]; then
   if [[ -t 0 && -t 1 ]]; then
-    "$LIBDIR/voice-drop-setup" "${SETUP_ARGS[@]}" || exit 1
-  else
-    notify "$MSG"
-    if ! "$LIBDIR/voice-drop-setup" --non-interactive "${SETUP_ARGS[@]}" >>"$LOG" 2>&1; then
-      notify "Не удалось подготовить Voice Drop. Подробности: $LOG"
-      exit 1
-    fi
+    "$LIBDIR/voice-drop-setup" --skip-model || exit 1
+  elif ! "$LIBDIR/voice-drop-setup" --non-interactive --skip-model >>"$LOG" 2>&1; then
+    notify "Не удалось подготовить Voice Drop. Подробности: $LOG"
+    exit 1
   fi
 fi
 
 if [[ -t 1 ]]; then
-  exec "$VENV/bin/python" "$LIBDIR/voice_drop.py" "$@"
+  exec "$PY" "$LIBDIR/voice_drop.py" "$@"
 else
-  exec "$VENV/bin/python" "$LIBDIR/voice_drop.py" "$@" >>"$LOG" 2>&1
+  exec "$PY" "$LIBDIR/voice_drop.py" "$@" >>"$LOG" 2>&1
 fi

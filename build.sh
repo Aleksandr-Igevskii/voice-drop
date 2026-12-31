@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Сборка дистрибутивов Voice Drop из исходников в linux/ и windows/ → dist/
+# Python и библиотеки лежат внутри установщиков (tools/build_runtime.py), модель — нет.
 #   ./build.sh            всё: deb-пакет, exe-установщик для Windows и лендинг
 #   ./build.sh deb        только deb  (также: exe, site)
 #   ./build.sh site       лендинг для GitHub Pages → dist/site; кнопки «Скачать» ведут на файлы
 #                         релиза v<VERSION> в GitHub Releases (другой адрес: DOWNLOAD_URL=...)
 # exe собирается Inno Setup 6: через iscc в PATH или через Wine
-# (ISCC.exe в ~/.wine/drive_c/Program Files (x86)/Inno Setup 6/). Без них exe пропускается;
+# (ISCC.exe в ~/.wine/drive_c/Program Files (x86)/Inno Setup 6/). Окружение Python для него
+# (dist/runtime-windows) собирается только на Windows, поэтому на Linux exe обычно пропускается;
 # на GitHub он собирается в Actions (.github/workflows/build.yml).
 # Сопровождающего пакета можно задать: MAINTAINER="Имя <почта>" ./build.sh deb
 set -euo pipefail
@@ -30,7 +32,10 @@ build_deb() {
   install -m 0755 "$LIN"/{voice_drop.py,voice_drop_tray.py,voice-drop-setup} "$P$L/"
   install -m 0644 "$ROOT/core/voice_drop_core.py" "$ROOT/core/voice_drop_i18n.py" "$P$L/"
   install -m 0755 "$ROOT/core/voice_drop_settings.py" "$P$L/"
-  install -D -m 0644 -t "$P$L/requirements" "$ROOT"/requirements/linux.{in,lock}
+  install -m 0644 "$ROOT/core/voice_drop_models.py" "$P$L/"
+  python3 "$ROOT/tools/build_runtime.py" "$DIST/runtime-linux"
+  cp -a "$DIST/runtime-linux" "$P$L/python"
+  chmod -R u=rwX,go=rX "$P$L/python"
   install -m 0644 "$ROOT/VERSION" "$P$L/VERSION"
   install -m 0644 "$LIN"/data/wireplumber/* "$P$L/wireplumber/"
   sed "s|@LIBDIR@|$L|" "$LIN/voice-drop.sh" > "$P/usr/bin/voice-drop"
@@ -50,13 +55,18 @@ build_deb() {
   local size; size="$(du -sk --exclude=DEBIAN "$P" | cut -f1)"
   sed -e "s|@VERSION@|$VERSION|" -e "s|@SIZE@|$size|" -e "s|@MAINTAINER@|$MAINTAINER|" \
       "$LIN/packaging/deb/control.in" > "$P/DEBIAN/control"
-  local out="$DIST/voice-drop_${VERSION}_all.deb"
-  dpkg-deb --root-owner-group --build "$P" "$out" >/dev/null
+  local out="$DIST/voice-drop_${VERSION}_amd64.deb"
+  dpkg-deb --root-owner-group -Zxz --build "$P" "$out" >/dev/null
   echo "  $out"
 }
 
 build_exe() {
   local iss="$WIN/installer/voice-drop.iss"
+  if [[ ! -d "$DIST/runtime-windows" ]]; then
+    echo "  [пропущено] exe: нет окружения Python для Windows (dist/runtime-windows)."
+    printf '%s\n' '             Его собирает на Windows: python tools\build_runtime.py dist\runtime-windows'
+    [[ "$WHAT" == exe ]] && return 1 || return 0
+  fi
   local wine_iscc="${WINEPREFIX:-$HOME/.wine}/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe"
   if command -v iscc >/dev/null; then
     iscc -Q "/DAppVersion=$VERSION" "$iss"

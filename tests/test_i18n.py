@@ -81,7 +81,7 @@ def test_settings_fields_translated():
         i18n.set_lang("en")
         f = core.choice_field("model", "Модель распознавания", "model", core.MODELS, "gigaam-v3-e2e-ctc",
                               "gigaam-v3-e2e-rnnt", hint=core.MODEL_HINT)
-        assert f["label"] == "Recognition model" and f["hint"].startswith("The new model")
+        assert f["label"] == "Recognition model" and f["hint"].startswith("If you choose a model")
         assert ["gigaam-v3-e2e-ctc", "GigaAM v3 with punctuation, faster"] in f["options"]
         assert core.mic_field([], None, None)["options"][0] == ["", "System default"]
     finally:

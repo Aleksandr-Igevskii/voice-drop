@@ -30,6 +30,13 @@ if not defined ISCC (
   goto :fail
 )
 
+rem ---- Python и библиотеки, которые войдут в установщик (нужен любой Python 3.12+ в PATH)
+python "%ROOT%\tools\build_runtime.py" "%ROOT%\dist\runtime-windows"
+if errorlevel 1 (
+  echo ОШИБКА: не собралось окружение Python, см. сообщения выше.
+  goto :fail
+)
+
 echo Inno Setup: %ISCC%
 echo Версия:     %VER%
 echo.

@@ -37,8 +37,6 @@ for _d in (os.path.join(os.path.dirname(_HERE), "core"), _HERE):
         sys.path.insert(0, _d)
 from voice_drop_core import (  # noqa: E402
     MIN_PRESS_S,
-    MODEL_HINT,
-    MODELS,
     RELEASES_PAGE,
     AudioHang,
     Recognizer,
@@ -52,7 +50,9 @@ from voice_drop_core import (  # noqa: E402
     flag_field,
     load_sounddevice,
     mic_field,
+    models_field,
     portaudio_inputs,
+    prepare_model,
     load_config,
     config_defaults,
     migrate_args_file,
@@ -545,18 +545,27 @@ class App:
                 s.feed(indata[:, 0].copy())
 
         dev = device_arg(self.args.device)
+        last: Exception | None = None
         for sr in (16000, None):
+            stream = None
             try:
                 if sr is None:
                     sr = int(sd.query_devices(dev, "input")["default_samplerate"])
-                self.stream = sd.InputStream(samplerate=sr, channels=1, dtype="float32",
-                                             blocksize=int(sr * 0.05), device=dev, callback=cb)
-                self.stream.start()
+                stream = sd.InputStream(samplerate=sr, channels=1, dtype="float32",
+                                        blocksize=int(sr * 0.05), device=dev, callback=cb)
+                stream.start()
+                self.stream = stream
                 self.sr = sr
                 return
             except Exception as e:
-                log.debug("Микрофон с частотой %s не открылся: %s", sr, e)
-        raise RuntimeError("Не удалось открыть микрофон")
+                last = e
+                log.warning("Микрофон %r с частотой %s не открылся: %s", dev, sr or "по умолчанию", e)
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+        raise RuntimeError(f"Не удалось открыть микрофон: {last}") from last
 
     def _close_stream(self, force: bool = False):
         with self.stream_lock:
@@ -609,8 +618,7 @@ class App:
             choice_field("lang", "Язык интерфейса", "lang", LANGS, a.lang, "ru", restart=True),
             choice_field("key", "Клавиша записи", "key", KEY_LABELS, a.key.lower(), "capslock", restart=True,
                          hint="Shift + эта клавиша: текст маленькими буквами, без пунктуации"),
-            choice_field("model", "Модель распознавания", "model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
-                         restart=True, hint=MODEL_HINT),
+            models_field(a.model, a.quantization, "gigaam-v3-e2e-rnnt"),
             choice_field("method", "Как вставлять текст", "method", METHOD_LABELS, a.method, "paste"),
             choice_field("paste", "Комбинация вставки", "paste", PASTE_LABELS, a.paste, "ctrl+v"),
             flag_field("beep", "Звуковые сигналы в начале и в конце записи", "beep", a.beep),
@@ -813,6 +821,9 @@ class App:
     def _worker(self):
         try:
             self.sd = load_sounddevice(self.args.audio_timeout, AUDIO_HANG_HELP)
+            if not self.args.dry_asr:
+                prepare_model(self.args.model, self.args.quantization,
+                              lambda text: self.tray.set("loading", text), self.tray.notify)
             self.recognizer = Recognizer(self.args.model, self.args.quantization, dry=self.args.dry_asr)
             vk = VK_NAMES[self.args.key.lower()]
             if vk == VK_CAPITAL:
@@ -868,7 +879,7 @@ def release_single_instance() -> None:
 
 
 CSIDL_PROGRAMS, CSIDL_STARTUP = 0x0002, 0x0007
-SHORTCUT_NAME = "Voice Drop.lnk"  # так его называет install.ps1 в меню «Пуск» и в «Автозагрузке»
+SHORTCUT_NAME = "Voice Drop.lnk"  # так его называет установщик в меню «Пуск» и в «Автозагрузке»
 
 
 def shell_folder(csidl: int) -> str:
@@ -885,9 +896,9 @@ def apply_autostart(enabled: bool) -> None:
     Установщик при каждом обновлении создаёт ярлык заново, поэтому выключенный автозапуск
     применяется и при старте программы. Ярлык для включения копируется из меню «Пуск».
     """
-    here = os.path.dirname(os.path.abspath(__file__))
-    if os.path.normcase(here) != os.path.normcase(os.path.abspath(DATA_DIR)):
-        return  # запуск из исходников: ярлыки не наши
+    here = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
+    if not os.path.normcase(os.path.abspath(sys.executable)).startswith(here + os.sep):
+        return  # запуск из исходников (Python не из каталога программы): ярлыки не наши
     try:
         lnk = os.path.join(shell_folder(CSIDL_STARTUP), SHORTCUT_NAME)
         if not enabled:
@@ -914,7 +925,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="клавиша записи (по умолчанию capslock)")
     p.add_argument("--model", default="gigaam-v3-e2e-rnnt",
                    help="модель onnx-asr: gigaam-v3-e2e-rnnt (по умолчанию), gigaam-v3-e2e-ctc, "
-                        "gigaam-multilingual-ctc …")
+                        "gigaam-v4-e2e-rnnt, gigaam-multilingual-ctc …")
     p.add_argument("--quantization", default=None, help="напр. int8 (если есть в репозитории модели)")
     p.add_argument("--method", default="paste", choices=["paste", "type"],
                    help="paste — через буфер обмена (быстро), type — печатать посимвольно")

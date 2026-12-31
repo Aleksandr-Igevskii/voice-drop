@@ -49,6 +49,19 @@ EN: dict[str, str] = {
     "Открыть лог": "Open log",
     "Выход": "Quit",
 
+    # скачивание модели при запуске
+    "Скачиваю модель распознавания ({total} МБ). Ход показывает капля в трее.":
+        "Downloading the recognition model ({total} MB). The tray drop shows the progress.",
+    "Скачиваю модель: {done} из {total} МБ ({pct}%), {speed} МБ/с":
+        "Downloading the model: {done} of {total} MB ({pct}%), {speed} MB/s",
+    "Модель не скачалась: {why}": "The model did not download: {why}",
+    "Модель не скачалась: {why}. Жду связи": "The model did not download: {why}. Waiting for a connection",
+    "Модель не скачалась: нет связи с huggingface.co. Продолжу, когда она появится.":
+        "The model did not download: cannot reach huggingface.co. It will continue once you are online.",
+    "нет связи с huggingface.co": "cannot reach huggingface.co",
+    "не хватает места на диске": "not enough disk space",
+    "файл не записался или повреждён": "the file was not saved or is damaged",
+
     # уведомления
     "Подождите, пока загрузится модель.": "Please wait until the model has loaded.",
     "Настройки откроются, когда загрузится модель.": "Settings will open once the model has loaded.",
@@ -101,10 +114,46 @@ EN: dict[str, str] = {
     "Shift + эта клавиша: текст маленькими буквами, без пунктуации":
         "Shift + this key: lowercase text, no punctuation",
     "Модель распознавания": "Recognition model",
-    "Новая модель скачается при перезапуске: около 1 ГБ, нужен интернет":
-        "The new model downloads on restart: about 1 GB, internet required",
+    "Если выбрать модель, которая ещё не скачана, она скачается после сохранения":
+        "If you choose a model that is not downloaded yet, it downloads after you save",
+    "Основные": "General",
+    "Модели": "Models",
+    "Скачать": "Download",
+    "Докачать": "Resume",
+    "Остановить": "Stop",
+    "Удалить": "Delete",
+    "Остановить. Скачанное сохранится": "Stop. The downloaded part is kept",
+    "Докачать: осталось {mb} МБ": "Resume: {mb} MB left",
+    "Скачать, {mb} МБ": "Download, {mb} MB",
+    "Удалить, освободится {mb} МБ": "Delete, frees {mb} MB",
+    "Нельзя удалить: модель используется сейчас": "Cannot delete: the model is in use now",
+    "Скачана, {total} МБ": "Downloaded, {total} MB",
+    "Используется сейчас": "In use now",
+    "Скачана не до конца: {done} из {total} МБ": "Partly downloaded: {done} of {total} MB",
+    "Не скачана, {total} МБ": "Not downloaded, {total} MB",
+    "Скачиваю: {done} из {total} МБ, {speed} МБ/с": "Downloading: {done} of {total} MB, {speed} MB/s",
+    "Задана в файле настроек": "Set in the settings file",
+    "Нет связи с huggingface.co. Скачанное сохранено, можно докачать позже":
+        "Cannot reach huggingface.co. The downloaded part is kept, you can resume later",
+    "Не хватает места на диске": "Not enough disk space",
+    "Файл не записался или повреждён. Попробуйте ещё раз": "The file was not saved or is damaged. Please try again",
+    "Удалить модель": "Delete model",
+    "Удалить модель «{label}»? Освободится {mb} МБ. Понадобится снова — её можно скачать ещё раз.":
+        "Delete the model “{label}”? This frees {mb} MB. You can download it again later.",
+    "Модель лежит в общем кэше Hugging Face: ею могут пользоваться и другие программы.":
+        "The model is in the shared Hugging Face cache: other programs may use it too.",
+    "Не удалось удалить: {e}": "Could not delete: {e}",
+    "GigaAM v3 с пунктуацией, точнее, int8": "GigaAM v3 with punctuation, more accurate, int8",
+    "GigaAM v3 с пунктуацией, быстрее, int8": "GigaAM v3 with punctuation, faster, int8",
+    "GigaAM v4 RNNT, рус. и англ., int8": "GigaAM v4 RNNT, Russian and English, int8",
+    "GigaAM v4 CTC, рус. и англ., int8": "GigaAM v4 CTC, Russian and English, int8",
+    "Многоязычная, int8 (без пунктуации)": "Multilingual, int8 (no punctuation)",
     "GigaAM v3 с пунктуацией, точнее (по умолчанию)": "GigaAM v3 with punctuation, more accurate (default)",
     "GigaAM v3 с пунктуацией, быстрее": "GigaAM v3 with punctuation, faster",
+    "GigaAM v4 RNNT, рус. и англ. (пунктуация слабее, чем у v3)":
+        "GigaAM v4 RNNT, Russian and English (weaker punctuation than v3)",
+    "GigaAM v4 CTC, рус. и англ. (пунктуация лучше, чем у v4 RNNT)":
+        "GigaAM v4 CTC, Russian and English (better punctuation than v4 RNNT)",
     "Многоязычная: рус., англ., каз., кирг., узб. (без пунктуации)":
         "Multilingual: Russian, English, Kazakh, Kyrgyz, Uzbek (no punctuation)",
     "Вставка текста": "Text insertion",

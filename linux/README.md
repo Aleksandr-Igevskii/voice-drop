@@ -10,28 +10,27 @@
 
 ## Установка
 
-Скачайте `voice-drop_<версия>_all.deb` со страницы
+Скачайте `voice-drop_<версия>_amd64.deb` со страницы
 [Releases](https://github.com/Aleksandr-Igevskii/voice-drop/releases/latest) и установите:
 
 ```bash
-sudo apt install ./voice-drop_<версия>_all.deb
+sudo apt install ./voice-drop_<версия>_amd64.deb
 ```
 
 Пакет кладёт программу в `/usr/lib/voice-drop`, правило udev для `/dev/uinput`,
 автозапуск для всех пользователей и добавляет вас в группу `input`. После установки
-**выйдите из сеанса и войдите снова**. При первом запуске программа сама создаст
-venv в `~/.local/share/voice-drop/venv` и скачает модель (~1 ГБ). Чтобы сделать это
-заранее и ответить на вопросы (CapsLock, HDMI-звук), запустите в терминале `voice-drop-setup`.
+**выйдите из сеанса и войдите снова**. Python и все библиотеки уже в пакете. При первом
+запуске программа скачает только модель (~850 МБ) в `~/.local/share/voice-drop/models`; ход виден в меню капли.
+Чтобы сделать это заранее и ответить на вопросы (CapsLock, HDMI-звук), запустите в терминале `voice-drop-setup`.
 
 После повторного входа программа запустится автоматически, в трее появится значок.
 
 Что делают пакет и первый запуск:
-- ставит пакеты `python3-venv libportaudio2 wl-clipboard xclip libnotify-bin python3-gi gir1.2-ayatanaappindicator3-0.1`;
-- создаёт venv в `~/.local/share/voice-drop` и ставит `onnx-asr`, `sounddevice`, `evdev`;
+- ставит пакеты `libportaudio2 wl-clipboard xclip libnotify-bin python3-gi gir1.2-ayatanaappindicator3-0.1`;
 - добавляет вас в группу `input` (чтобы видеть нажатия CapsLock) и открывает доступ к `/dev/uinput` (виртуальная клавиатура для вставки);
 - отключает штатное действие CapsLock (опция раскладки `caps:none`), иначе при диктовке включались бы заглавные буквы;
 - по желанию отключает HDMI-звук встроенной карты (см. ниже «Звук завис»);
-- скачивает модель (~1 ГБ, один раз, с Hugging Face);
+- скачивает модель (~850 МБ, один раз, с Hugging Face);
 - добавляет программу в автозапуск KDE.
 
 ## Значок в трее
@@ -66,6 +65,9 @@ venv в `~/.local/share/voice-drop/venv` и скачает модель (~1 ГБ
 Микрофон и галочки применяются сразу; язык, клавиша, модель и «держать микрофон открытым» —
 после автоматического перезапуска программы.
 
+На вкладке **«Модели»** видно, какие модели скачаны, какие нет, а какие скачаны не до конца. Там же модель можно
+скачать, докачать с места обрыва или удалить (кроме той, что сейчас работает).
+
 Всё, что выбрано в окне, хранится в YAML-файле `~/.config/voice-drop/config.yaml` (кнопка «Файл настроек…»).
 Его можно править и вручную; после правки перезапустите программу: `pkill -f voice_drop.py; voice-drop &`.
 Пример:
@@ -85,7 +87,9 @@ led: false
 | `paste: ctrl+v` | `--paste ctrl+v` | если в каком-то приложении не срабатывает Shift+Insert (по умолчанию) |
 | `key: KEY_F12` | `--key KEY_F12` | другая клавиша вместо CapsLock |
 | `model: gigaam-v3-e2e-ctc` | `--model gigaam-v3-e2e-ctc` | чуть быстрее, чуть менее точно |
+| `model: gigaam-v4-e2e-rnnt` | `--model gigaam-v4-e2e-rnnt` | GigaAM v4: русский и английский, немного быстрее v3, но знаки препинания ставит хуже; `gigaam-v4-e2e-ctc` ставит их лучше |
 | `model: gigaam-multilingual-ctc` | `--model gigaam-multilingual-ctc` | русский + английский, казахский, кыргызский, узбекский (без пунктуации) |
+| `model: gigaam-v3-e2e-rnnt-int8` | `--model gigaam-v3-e2e-rnnt-int8` | сжатая модель: скачивать в 4 раза меньше, памяти нужно втрое меньше, распознаёт быстрее; `-int8` можно добавить к имени любой модели из этой таблицы |
 | `keep_mic_open: true` | `--keep-mic-open` | микрофон открыт всегда: нет задержки в начале, но в трее постоянно горит значок микрофона |
 | `source: ИМЯ` | `--source ИМЯ` | микрофон PipeWire/PulseAudio (`pactl list sources short`); обычно выбирается в окне настроек |
 | `device: "USB Mic"` | `--device N` | выбрать микрофон по номеру или имени (`voice-drop --list-devices`); имя с пробелами берите в кавычки: `--device "USB Mic"` |
@@ -134,3 +138,5 @@ led: false
 ```bash
 sudo apt remove voice-drop
 ```
+
+Модели остаются в `~/.local/share/voice-drop/models`; скачанные до версии 1.8 лежат в `~/.cache/huggingface`.

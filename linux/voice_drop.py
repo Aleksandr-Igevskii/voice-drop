@@ -2,7 +2,7 @@
 """
 Voice Drop — голосовой ввод «push-to-talk» для Linux (KDE Plasma, X11 и Wayland).
 
-Держите CapsLock — идёт запись и распознавание на лету (моделью Сбера GigaAM-v3),
+Держите CapsLock — идёт запись и распознавание на лету (моделью Сбера GigaAM),
 отпустите — распознанный текст вставляется в позицию курсора активного окна.
 Shift+CapsLock — то же, но текст маленькими буквами, без пунктуации.
 
@@ -41,8 +41,6 @@ for _d in (os.path.join(os.path.dirname(_HERE), "core"), _HERE):
         sys.path.insert(0, _d)
 from voice_drop_core import (  # noqa: E402
     MIN_PRESS_S,
-    MODEL_HINT,
-    MODELS,
     RELEASES_PAGE,
     AudioHang,
     Recognizer,
@@ -55,7 +53,9 @@ from voice_drop_core import (  # noqa: E402
     download_verified,
     flag_field,
     mic_field,
+    models_field,
     portaudio_inputs,
+    prepare_model,
     load_config,
     config_defaults,
     migrate_args_file,
@@ -93,7 +93,7 @@ CONFIG_FILE = os.path.join(CONF_DIR, "config.yaml")
 OLD_ARGS_FILE = os.path.join(CONF_DIR, "args")  # до версии 1.5: параметры командной строки
 AUTOSTART_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "autostart")
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "voice-drop")
-UPDATE_ASSET = r"voice-drop_[0-9.]+_all\.deb"
+UPDATE_ASSET = r"voice-drop_[0-9.]+_amd64\.deb"
 LAUNCHER = "/usr/bin/voice-drop"
 SYSTEM_PYTHON = "/usr/bin/python3"  # для значка в трее нужен системный python3-gi
 
@@ -582,8 +582,7 @@ class App:
             choice_field("lang", "Язык интерфейса", "lang", LANGS, a.lang, "ru", restart=True),
             choice_field("key", "Клавиша записи", "key", KEYS, a.key, "KEY_CAPSLOCK", restart=True,
                          hint="Shift + эта клавиша: текст маленькими буквами, без пунктуации"),
-            choice_field("model", "Модель распознавания", "model", MODELS, a.model, "gigaam-v3-e2e-rnnt",
-                         restart=True, hint=MODEL_HINT),
+            models_field(a.model, a.quantization, "gigaam-v3-e2e-rnnt"),
             choice_field("paste", "Вставка текста", "paste", PASTE_LABELS, a.paste, "shift+insert"),
             flag_field("beep", "Звуковые сигналы в начале и в конце записи", "beep", a.beep),
             flag_field("led", "Зажигать индикатор CapsLock во время записи", "led", not a.no_led),
@@ -704,7 +703,7 @@ class App:
 
     def restart(self, via_launcher: bool = False) -> None:
         """Перезапуск процесса с теми же параметрами командной строки (config.yaml перечитается).
-        via_launcher: после обновления пакета — через /usr/bin/voice-drop, он обновит окружение Python."""
+        via_launcher: после обновления пакета — через /usr/bin/voice-drop: он мог измениться."""
         log.info("Перезапуск, чтобы применить настройки")
         notify("Перезапускаю Voice Drop, чтобы применить настройки…")
         prev = self.prev_finisher
@@ -823,7 +822,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--key", default="KEY_CAPSLOCK", help="клавиша evdev, напр. KEY_F12, KEY_SCROLLLOCK")
     p.add_argument("--model", default="gigaam-v3-e2e-rnnt",
                    help="модель onnx-asr: gigaam-v3-e2e-rnnt (с пунктуацией, по умолчанию), "
-                        "gigaam-v3-e2e-ctc, gigaam-v3-rnnt, gigaam-multilingual-ctc …")
+                        "gigaam-v3-e2e-ctc, gigaam-v4-e2e-rnnt, gigaam-multilingual-ctc …")
     p.add_argument("--quantization", default=None, help="напр. int8 (если есть в репозитории модели)")
     p.add_argument("--paste", default="shift+insert", choices=sorted(PASTE_COMBOS),
                    help="комбинация вставки (по умолчанию shift+insert — работает и в терминалах)")
@@ -903,6 +902,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
     try:
+        if not args.dry_asr:
+            try:
+                prepare_model(args.model, args.quantization, lambda text: tray.set("loading", text), notify)
+            except RuntimeError as e:
+                raise SystemExit(str(e)) from e
         state["app"] = App(args, tray)
     except AudioHang as e:
         log.error("%s", e)

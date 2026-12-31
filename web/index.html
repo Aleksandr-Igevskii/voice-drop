@@ -256,7 +256,7 @@ footer a { color: var(--muted); }
         <a class="btn primary" data-os="windows" href="@DOWNLOADS@/VoiceDrop-Setup-@VERSION@.exe">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
           <span>Скачать для Windows<small>Windows 10 и 11 · .exe</small></span></a>
-        <a class="btn" data-os="linux" href="@DOWNLOADS@/voice-drop_@VERSION@_all.deb">
+        <a class="btn" data-os="linux" href="@DOWNLOADS@/voice-drop_@VERSION@_amd64.deb">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
           <span>Скачать для Linux<small>Ubuntu / Kubuntu · .deb</small></span></a>
       </div>
@@ -317,7 +317,7 @@ footer a { color: var(--muted); }
       <h2>Три шага, и вы диктуете</h2>
     </div>
     <div class="steps">
-      <div class="step"><h3>Установите</h3><p>Запустите установщик. Он сам поставит всё нужное и один раз скачает модель распознавания (около 1 ГБ).</p></div>
+      <div class="step"><h3>Установите</h3><p>Запустите установщик. Всё нужное уже внутри. При первом запуске программа один раз скачает модель распознавания (около 850 МБ).</p></div>
       <div class="step"><h3>Зажмите CapsLock</h3><p>Поставьте курсор куда угодно, держите клавишу и говорите так, как говорите обычно.</p></div>
       <div class="step"><h3>Отпустите</h3><p>Через мгновение распознанный текст с пунктуацией окажется на месте курсора.</p></div>
     </div>
@@ -352,7 +352,7 @@ footer a { color: var(--muted); }
     <div class="sec-head">
       <div class="kicker">Скачать</div>
       <h2>Voice Drop @VERSION@</h2>
-      <p>Права администратора на Windows не нужны. Интернет нужен при установке и первом запуске.</p>
+      <p>Права администратора на Windows не нужны. Интернет нужен только при первом запуске.</p>
     </div>
     <div class="dl">
       <div class="card" data-os="windows">
@@ -365,9 +365,9 @@ footer a { color: var(--muted); }
       <div class="card" data-os="linux">
         <div class="os"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c-2.2 0-3.5 1.9-3.5 4.5 0 1.6.4 2.6-.6 4.2C6.6 13.6 5 15.6 5 18c0 1.8 1.6 3 3.3 3 .9 0 1.6-.4 2.2-.9h3c.6.5 1.3.9 2.2.9 1.7 0 3.3-1.2 3.3-3 0-2.4-1.6-4.4-2.9-6.3-1-1.6-.6-2.6-.6-4.2C15.5 4.9 14.2 3 12 3z"/><path d="M10.3 8h.01M13.7 8h.01M11 10.5h2"/></svg>
           <div><h3>Linux</h3><small>Ubuntu / Kubuntu 24.04+, KDE Plasma, X11 и Wayland</small></div></div>
-        <div class="cmd"><code>sudo apt install &quot;$(xdg-user-dir DOWNLOAD)/voice-drop_@VERSION@_all.deb&quot;</code><button type="button" data-copy="sudo apt install &quot;$(xdg-user-dir DOWNLOAD)/voice-drop_@VERSION@_all.deb&quot;">Копировать</button></div>
+        <div class="cmd"><code>sudo apt install &quot;$(xdg-user-dir DOWNLOAD)/voice-drop_@VERSION@_amd64.deb&quot;</code><button type="button" data-copy="sudo apt install &quot;$(xdg-user-dir DOWNLOAD)/voice-drop_@VERSION@_amd64.deb&quot;">Копировать</button></div>
         <div class="row">
-          <a class="btn primary" href="@DOWNLOADS@/voice-drop_@VERSION@_all.deb">Скачать .deb</a>
+          <a class="btn primary" href="@DOWNLOADS@/voice-drop_@VERSION@_amd64.deb">Скачать .deb</a>
         </div>
       </div>
     </div>
@@ -380,11 +380,11 @@ footer a { color: var(--muted); }
     <div class="sec-head"><div class="kicker">Вопросы</div><h2>Частые вопросы</h2></div>
     <div class="faq">
       <details><summary>Какие нужны ресурсы компьютера?</summary>
-        <p>Хватит обычного современного процессора. Видеокарта не нужна. Модель занимает около 1 ГБ на диске и загружается в память при старте программы.</p></details>
+        <p>Хватит обычного современного процессора. Видеокарта не нужна. Модель занимает около 850 МБ на диске и загружается в память при старте программы.</p></details>
       <details><summary>Какие языки поддерживаются?</summary>
         <p>Русский, с автоматической расстановкой знаков препинания.</p></details>
       <details><summary>Работает ли без интернета?</summary>
-        <p>Да, но при первом запуске нужен интернет: программа загружает необходимые компоненты. Дальше всё работает офлайн.</p></details>
+        <p>Да, но при первом запуске нужен интернет: программа скачивает модель распознавания. Дальше всё работает офлайн.</p></details>
       <details><summary>Как удалить?</summary>
         <p>Windows: «Параметры → Приложения → Voice Drop».<br>
           Linux: <span class="k">sudo apt remove voice-drop</span></p></details>

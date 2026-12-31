@@ -105,8 +105,9 @@ def test_notes_join_wrapped_lines():
 
 def test_check_latest_returns_notes():
     rel = {"tag_name": "v9.0.0", "body": "  ### Новое\r\n- всё  ", "html_url": "https://page",
-           "assets": [{"name": "voice-drop_9.0.0_all.deb", "browser_download_url": "https://x", "digest": "sha256:ab"}]}
-    info = core.check_latest("1.0.0", r"voice-drop_[0-9.]+_all\.deb", lambda url: json.dumps(rel).encode())
+           "assets": [{"name": "voice-drop_9.0.0_amd64.deb", "browser_download_url": "https://x",
+                       "digest": "sha256:ab"}]}
+    info = core.check_latest("1.0.0", r"voice-drop_[0-9.]+_amd64\.deb", lambda url: json.dumps(rel).encode())
     assert info["notes"] == "### Новое\r\n- всё"
 
 

@@ -7,13 +7,13 @@ import time
 import pytest
 import voice_drop_core as core
 
-DEB = r"voice-drop_[0-9.]+_all\.deb"
+DEB = r"voice-drop_[0-9.]+_amd64\.deb"
 EXE = r"VoiceDrop-Setup-[0-9.]+\.exe"
 
 
 def release(tag="v1.3.0", assets=None, **kw):
     if assets is None:
-        assets = [asset("voice-drop_1.3.0_all.deb", b"deb"), asset("VoiceDrop-Setup-1.3.0.exe", b"exe")]
+        assets = [asset("voice-drop_1.3.0_amd64.deb", b"deb"), asset("VoiceDrop-Setup-1.3.0.exe", b"exe")]
     return {"tag_name": tag, "html_url": f"https://github.com/x/releases/tag/{tag}", "assets": assets, **kw}
 
 
@@ -44,7 +44,7 @@ def test_parse_version(text, expected):
 def test_check_latest_newer_picks_platform_asset():
     deb = core.check_latest("1.2.0", DEB, fetch_json(release()))
     exe = core.check_latest("1.2.0", EXE, fetch_json(release()))
-    assert deb["version"] == "1.3.0" and deb["name"] == "voice-drop_1.3.0_all.deb"
+    assert deb["version"] == "1.3.0" and deb["name"] == "voice-drop_1.3.0_amd64.deb"
     assert deb["sha256"] == hashlib.sha256(b"deb").hexdigest()
     assert exe["name"] == "VoiceDrop-Setup-1.3.0.exe" and exe["page"].endswith("v1.3.0")
 
@@ -55,7 +55,7 @@ def test_check_latest_not_newer(current):
 
 
 def test_check_latest_version_compare_is_numeric():
-    assert core.check_latest("1.9.0", DEB, fetch_json(release("v1.10.0", [asset("voice-drop_1.10.0_all.deb", b"x")])))
+    assert core.check_latest("1.9.0", DEB, fetch_json(release("v1.10.0", [asset("voice-drop_1.10.0_amd64.deb", b"x")])))
 
 
 def test_check_latest_skips_prerelease_and_missing_asset():
@@ -64,7 +64,8 @@ def test_check_latest_skips_prerelease_and_missing_asset():
 
 
 def test_check_latest_without_digest():
-    info = core.check_latest("1.2.0", DEB, fetch_json(release(assets=[asset("voice-drop_1.3.0_all.deb", b"", False)])))
+    assets = [asset("voice-drop_1.3.0_amd64.deb", b"", False)]
+    info = core.check_latest("1.2.0", DEB, fetch_json(release(assets=assets)))
     assert info["sha256"] is None
 
 
@@ -76,7 +77,7 @@ def test_check_latest_unknown_current():
 def test_download_verified_ok(tmp_path):
     info = core.check_latest("1.2.0", DEB, fetch_json(release()))
     path = core.download_verified(info, str(tmp_path / "cache"), fetch=lambda url: b"deb")
-    assert open(path, "rb").read() == b"deb" and path.endswith("voice-drop_1.3.0_all.deb")
+    assert open(path, "rb").read() == b"deb" and path.endswith("voice-drop_1.3.0_amd64.deb")
 
 
 def test_download_verified_rejects_tampered(tmp_path):
